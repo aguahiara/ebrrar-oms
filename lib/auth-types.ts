@@ -85,6 +85,12 @@ export type AppSession = {
   allRoles: RoleAssignment[];
 };
 
+export type UserListRow = UserProfile & {
+  roles: RoleAssignment[];
+  latest_invitation_status: string | null;
+  latest_invitation_at: string | null;
+};
+
 export type CreateUserProfileInput = {
   auth_user_id: string;
   email: string;

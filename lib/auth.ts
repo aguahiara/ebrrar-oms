@@ -9,6 +9,7 @@ import type {
   CreateRoleAssignmentInput,
   CreateUserProfileInput,
   RoleAssignment,
+  UserListRow,
   UserProfile,
   UserRole,
 } from "@/lib/auth-types";
@@ -267,6 +268,81 @@ export async function adminListUserProfiles(opts?: {
   const { data, error } = await query;
   if (error) throw new Error(`Failed to list profiles: ${error.message}`);
   return (data ?? []) as UserProfile[];
+}
+
+/**
+ * Fetches all user profiles enriched with their active role assignments
+ * (including customer names) and the latest invitation status per email.
+ * Three parallel queries; joined in JavaScript — no N+1.
+ */
+export async function adminListUsersEnriched(opts?: {
+  search?: string;
+  status?: string;
+}): Promise<UserListRow[]> {
+  const service = createSupabaseServiceClient();
+
+  let profileQuery = service
+    .from("user_profiles")
+    .select("*")
+    .order("full_name");
+  if (opts?.status) profileQuery = profileQuery.eq("status", opts.status);
+  if (opts?.search)
+    profileQuery = profileQuery.or(
+      `full_name.ilike.%${opts.search}%,email.ilike.%${opts.search}%`,
+    );
+
+  const [profilesRes, rolesRes, invitationsRes] = await Promise.all([
+    profileQuery,
+    service
+      .from("role_assignments")
+      .select("*, customer:customer_id(display_name)")
+      .eq("active", true)
+      .order("created_at"),
+    service
+      .from("user_invitations")
+      .select("email, status, invited_at")
+      .order("invited_at", { ascending: false }),
+  ]);
+
+  if (profilesRes.error)
+    throw new Error(`Failed to list profiles: ${profilesRes.error.message}`);
+
+  const rolesMap = new Map<string, RoleAssignment[]>();
+  for (const row of (rolesRes.data ?? []) as Record<string, unknown>[]) {
+    const cust = Array.isArray(row.customer) ? row.customer[0] : row.customer;
+    const r = {
+      ...row,
+      customer_name:
+        cust && typeof cust === "object" && "display_name" in cust
+          ? String((cust as Record<string, unknown>).display_name)
+          : undefined,
+    } as RoleAssignment;
+    const pid = row.user_profile_id as string;
+    if (!rolesMap.has(pid)) rolesMap.set(pid, []);
+    rolesMap.get(pid)!.push(r);
+  }
+
+  // Keep only the first (most-recent) invitation per email
+  const invMap = new Map<string, { status: string; invited_at: string }>();
+  for (const inv of (invitationsRes.data ?? []) as {
+    email: string;
+    status: string;
+    invited_at: string;
+  }[]) {
+    if (!invMap.has(inv.email))
+      invMap.set(inv.email, { status: inv.status, invited_at: inv.invited_at });
+  }
+
+  return (profilesRes.data ?? []).map((p) => {
+    const profile = p as UserProfile;
+    const inv = invMap.get(profile.email);
+    return {
+      ...profile,
+      roles: rolesMap.get(profile.id) ?? [],
+      latest_invitation_status: inv?.status ?? null,
+      latest_invitation_at: inv?.invited_at ?? null,
+    };
+  });
 }
 
 export async function adminGetUserProfileWithRoles(profileId: string): Promise<

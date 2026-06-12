@@ -66,7 +66,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
       ],
     },
     { label: "Reports", href: "/management/dashboard" },
-    { label: "Users & Roles", href: "/admin/users" },
+    { label: "Users & Roles", href: "/super-admin/users" },
     { label: "Invitations", href: "/admin/invitations" },
     { label: "Audit Log", href: "/admin/audit" },
   ],
