@@ -19,6 +19,7 @@ export type UserProfile = {
   status: UserProfileStatus;
   default_role: string | null;
   default_customer_id: string | null;
+  status_changed_at: string | null;
   last_login_at: string | null;
   created_at: string;
   created_by: string | null;

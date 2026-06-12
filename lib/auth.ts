@@ -437,9 +437,10 @@ export async function adminSuspendUser(
   if (fetchErr || !profile) throw new Error("User profile not found.");
   if (profile.status === "suspended") return; // idempotent
 
+  const now = new Date().toISOString();
   const { error } = await service
     .from("user_profiles")
-    .update({ status: "suspended", updated_at: new Date().toISOString() })
+    .update({ status: "suspended", status_changed_at: now, updated_at: now })
     .eq("id", profileId);
   if (error) throw new Error(`Failed to suspend user: ${error.message}`);
 
@@ -468,9 +469,10 @@ export async function adminReactivateUser(
   if (fetchErr || !profile) throw new Error("User profile not found.");
   if (profile.status === "active") return; // idempotent
 
+  const now = new Date().toISOString();
   const { error } = await service
     .from("user_profiles")
-    .update({ status: "active", updated_at: new Date().toISOString() })
+    .update({ status: "active", status_changed_at: now, updated_at: now })
     .eq("id", profileId);
   if (error) throw new Error(`Failed to reactivate user: ${error.message}`);
 
@@ -505,9 +507,10 @@ export async function adminDeactivateUser(
     .eq("user_profile_id", profileId)
     .eq("active", true);
 
+  const now = new Date().toISOString();
   const { error } = await service
     .from("user_profiles")
-    .update({ status: "inactive", updated_at: new Date().toISOString() })
+    .update({ status: "inactive", status_changed_at: now, updated_at: now })
     .eq("id", profileId);
   if (error) throw new Error(`Failed to deactivate user: ${error.message}`);
 
