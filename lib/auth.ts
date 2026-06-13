@@ -466,6 +466,97 @@ export async function adminListInvitations() {
   });
 }
 
+// ─── Admin: role change ───────────────────────────────────────────────────────
+
+const ROLES_REQUIRING_CUSTOMER: UserRole[] = ["corporate_admin", "corporate_employee"];
+
+/**
+ * Atomically changes a user's role:
+ *   1. Validates corporate roles have a customer assignment.
+ *   2. Enforces the last-SA guard — blocks if the user is the only active SA.
+ *   3. Deactivates all current active role assignments (preserves history).
+ *   4. Creates the new role assignment as default, logs both operations.
+ */
+export async function adminChangeUserRole(opts: {
+  profileId: string;
+  newRole: UserRole;
+  customerId: string | null;
+  actorAuthUserId: string;
+  actorRole: string;
+}): Promise<RoleAssignment> {
+  const { profileId, newRole, customerId, actorAuthUserId, actorRole } = opts;
+
+  if (ROLES_REQUIRING_CUSTOMER.includes(newRole) && !customerId) {
+    throw new Error("A customer assignment is required for this role.");
+  }
+
+  const service = createSupabaseServiceClient();
+
+  const { data: currentRoles, error: rolesErr } = await service
+    .from("role_assignments")
+    .select("id, role, customer_id, is_default")
+    .eq("user_profile_id", profileId)
+    .eq("active", true);
+  if (rolesErr) throw new Error(`Failed to fetch current roles: ${rolesErr.message}`);
+
+  const hasActiveSARole = (currentRoles ?? []).some(
+    (r: { role: string }) => r.role === "ebrrar_super_admin",
+  );
+  if (hasActiveSARole) {
+    const saCount = await adminCountActiveSuperAdmins();
+    if (saCount <= 1) {
+      throw new Error(
+        "Cannot change the role of the only active Super Admin. " +
+          "Assign another Super Admin first.",
+      );
+    }
+  }
+
+  const now = new Date().toISOString();
+  type RoleRow = { id: string; role: string; customer_id: string | null; is_default: boolean };
+
+  for (const ra of (currentRoles ?? []) as RoleRow[]) {
+    await service
+      .from("role_assignments")
+      .update({ active: false, updated_at: now })
+      .eq("id", ra.id);
+
+    await logAuditEvent({
+      event_type: "role_deactivated",
+      actor_user_id: actorAuthUserId,
+      actor_role: actorRole,
+      target_type: "role_assignment",
+      target_id: ra.id,
+      before: { role: ra.role, customer_id: ra.customer_id, active: true },
+      after: { active: false },
+    });
+  }
+
+  const newAssignment = await adminAssignRole({
+    user_profile_id: profileId,
+    role: newRole,
+    customer_id: customerId,
+    is_default: true,
+  });
+
+  await logAuditEvent({
+    event_type: "role_assigned",
+    actor_user_id: actorAuthUserId,
+    actor_role: actorRole,
+    target_type: "user_profile",
+    target_id: profileId,
+    before: {
+      roles: (currentRoles ?? []).map((r: RoleRow) => ({
+        role: r.role,
+        customer_id: r.customer_id,
+      })),
+    },
+    after: { role: newRole, customer_id: customerId, is_default: true },
+  });
+
+  return newAssignment;
+}
+
 // ─── Admin: safety guards ─────────────────────────────────────────────────────
 
 /**

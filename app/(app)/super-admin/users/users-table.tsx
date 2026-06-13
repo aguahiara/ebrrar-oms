@@ -87,7 +87,7 @@ function UserRow({
         {/* Name */}
         <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-50 whitespace-nowrap">
           <a
-            href={`/admin/users/${user.id}`}
+            href={`/super-admin/users/${user.id}`}
             className="hover:text-emerald-600 dark:hover:text-emerald-400 transition"
           >
             {user.full_name}
@@ -186,10 +186,10 @@ function UserRow({
               </>
             )}
             <a
-              href={`/admin/users/${user.id}`}
+              href={`/super-admin/users/${user.id}`}
               className="px-2.5 py-1 rounded text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition"
             >
-              Manage →
+              Edit →
             </a>
           </div>
         </td>
