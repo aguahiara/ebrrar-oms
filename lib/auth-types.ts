@@ -74,6 +74,13 @@ export type AuditEvent = {
   created_at: string;
 };
 
+export type EnrichedAuditEvent = AuditEvent & {
+  actor_name: string | null;
+  actor_email: string | null;
+  target_name: string | null;
+  target_email: string | null;
+};
+
 /** The resolved session used throughout the app shell. */
 export type AppSession = {
   user: {

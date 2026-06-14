@@ -8,6 +8,7 @@ import type {
   CreateInvitationInput,
   CreateRoleAssignmentInput,
   CreateUserProfileInput,
+  EnrichedAuditEvent,
   RoleAssignment,
   UserListRow,
   UserProfile,
@@ -926,4 +927,120 @@ export async function adminListAuditEvents(opts?: {
   const { data, error, count } = await query;
   if (error) throw new Error(`Failed to list audit events: ${error.message}`);
   return { events: (data ?? []) as Record<string, unknown>[], total: count ?? 0 };
+}
+
+// ─── SA audit: enriched event list ───────────────────────────────────────────
+
+// Event types that belong to the user-management domain.
+export const USER_MGMT_EVENT_TYPES = [
+  "user_profile_created",
+  "user_profile_updated",
+  "invitation_created",
+  "invitation_resent",
+  "invitation_cancelled",
+  "password_reset_sent",
+  "user_suspended",
+  "user_reactivated",
+  "user_deactivated",
+  "role_assigned",
+  "role_deactivated",
+  "default_role_changed",
+  "unauthorized_access_attempt",
+] as const;
+
+export async function adminListEnrichedAuditEvents(opts?: {
+  eventType?: string;
+  actorRole?: string;
+  targetEmail?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<{ events: EnrichedAuditEvent[]; total: number }> {
+  const service = createSupabaseServiceClient();
+  const page = opts?.page ?? 1;
+  const pageSize = Math.min(opts?.pageSize ?? 50, 100);
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  // Resolve targetEmail → profile id before building the main query
+  let targetProfileId: string | null = null;
+  if (opts?.targetEmail) {
+    const { data: found } = await service
+      .from("user_profiles")
+      .select("id")
+      .ilike("email", opts.targetEmail.trim())
+      .limit(1)
+      .single();
+    targetProfileId = found?.id ?? null;
+    // If no matching profile, return empty immediately
+    if (!targetProfileId) return { events: [], total: 0 };
+  }
+
+  let query = service
+    .from("audit_events")
+    .select("*", { count: "exact" })
+    .in("event_type", USER_MGMT_EVENT_TYPES as unknown as string[])
+    .order("created_at", { ascending: false })
+    .range(from, to);
+
+  if (opts?.eventType) query = query.eq("event_type", opts.eventType);
+  if (opts?.actorRole) query = query.eq("actor_role", opts.actorRole);
+  if (targetProfileId) query = query.eq("target_id", targetProfileId);
+  if (opts?.dateFrom) query = query.gte("created_at", opts.dateFrom);
+  if (opts?.dateTo) query = query.lte("created_at", opts.dateTo);
+
+  const { data, error, count } = await query;
+  if (error) throw new Error(`Failed to list audit events: ${error.message}`);
+
+  const rows = (data ?? []) as EnrichedAuditEvent[];
+
+  // ── Enrich with actor and target names / emails ──────────────────────────
+  const actorAuthIds = [...new Set(rows.map((e) => e.actor_user_id).filter(Boolean))] as string[];
+  const targetIds = [
+    ...new Set(
+      rows.filter((e) => e.target_type === "user_profile").map((e) => e.target_id).filter(Boolean),
+    ),
+  ] as string[];
+
+  const [actorProfiles, targetProfiles] = await Promise.all([
+    actorAuthIds.length
+      ? service
+          .from("user_profiles")
+          .select("auth_user_id, full_name, email")
+          .in("auth_user_id", actorAuthIds)
+          .then((r) => r.data ?? [])
+      : Promise.resolve([]),
+    targetIds.length
+      ? service
+          .from("user_profiles")
+          .select("id, full_name, email")
+          .in("id", targetIds)
+          .then((r) => r.data ?? [])
+      : Promise.resolve([]),
+  ]);
+
+  type ProfileRow = { auth_user_id?: string; id?: string; full_name: string; email: string };
+  const actorMap = new Map<string, ProfileRow>(
+    (actorProfiles as ProfileRow[]).map((p) => [p.auth_user_id!, p]),
+  );
+  const targetMap = new Map<string, ProfileRow>(
+    (targetProfiles as ProfileRow[]).map((p) => [p.id!, p]),
+  );
+
+  const enriched: EnrichedAuditEvent[] = rows.map((e) => {
+    const actor = actorMap.get(e.actor_user_id ?? "");
+    const target = targetMap.get(e.target_id ?? "");
+    // Fall back to after.email for invitation events where target is not a profile
+    const fallbackEmail = (e.after as Record<string, unknown> | null)?.email as string | undefined;
+    return {
+      ...e,
+      actor_name: actor?.full_name ?? null,
+      actor_email: actor?.email ?? null,
+      target_name: target?.full_name ?? null,
+      target_email: target?.email ?? fallbackEmail ?? null,
+    };
+  });
+
+  return { events: enriched, total: count ?? 0 };
 }
