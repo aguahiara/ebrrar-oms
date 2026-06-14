@@ -175,8 +175,35 @@ export async function POST(request: NextRequest, { params }: Params) {
       const user = await adminGetUserProfileWithRoles(id);
       if (!user) return NextResponse.json({ error: "User not found." }, { status: 404 });
 
-      await adminResetUserPassword(user.email);
+      if (process.env.NODE_ENV === "development") {
+        console.log("[POST /api/super-admin/users/:id] send_password_reset", {
+          profileId: id,
+          targetEmail: user.email,
+          actorId,
+          actorRole,
+        });
+      }
 
+      try {
+        await adminResetUserPassword(user.email);
+      } catch (resetErr) {
+        const msg = resetErr instanceof Error ? resetErr.message : "Failed to send reset email.";
+        if (process.env.NODE_ENV === "development") {
+          console.error("[POST /api/super-admin/users/:id] send_password_reset failed:", msg);
+        }
+        // Audit the failure (non-fatal — don't throw if this fails)
+        await logAuditEvent({
+          event_type: "password_reset_failed",
+          actor_user_id: actorId,
+          actor_role: actorRole,
+          target_type: "user_profile",
+          target_id: id,
+          after: { email: user.email, error: msg },
+        });
+        return NextResponse.json({ error: msg }, { status: 502 });
+      }
+
+      // Audit only after confirmed success
       await logAuditEvent({
         event_type: "password_reset_sent",
         actor_user_id: actorId,

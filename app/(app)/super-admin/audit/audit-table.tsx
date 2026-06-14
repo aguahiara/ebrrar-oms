@@ -16,6 +16,7 @@ const EVENT_LABELS: Record<string, string> = {
   invitation_resent:          "Invitation resent",
   invitation_cancelled:       "Invitation cancelled",
   password_reset_sent:        "Password reset sent",
+  password_reset_failed:      "Password reset failed",
   user_suspended:             "User suspended",
   user_reactivated:           "User reactivated",
   user_deactivated:           "User deactivated",
@@ -34,6 +35,7 @@ const EVENT_COLOUR: Record<string, string> = {
   invitation_created:           "text-blue-700 bg-blue-50 border-blue-200 dark:text-blue-400 dark:bg-blue-950/30 dark:border-blue-800",
   invitation_resent:            "text-blue-700 bg-blue-50 border-blue-200 dark:text-blue-400 dark:bg-blue-950/30 dark:border-blue-800",
   password_reset_sent:          "text-violet-700 bg-violet-50 border-violet-200 dark:text-violet-400 dark:bg-violet-950/30 dark:border-violet-800",
+  password_reset_failed:        "text-red-700 bg-red-50 border-red-200 dark:text-red-400 dark:bg-red-950/30 dark:border-red-800",
 };
 
 const DEFAULT_COLOUR =

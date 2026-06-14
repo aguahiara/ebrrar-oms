@@ -734,16 +734,40 @@ export async function adminResetUserPassword(email: string): Promise<void> {
     process.env.NEXT_PUBLIC_SITE_URL ??
     process.env.NEXTAUTH_URL ??
     "http://localhost:3000";
+  const redirectTo = `${siteUrl}/auth/callback?next=/auth/set-password`;
+
   // Must use the implicit-flow client, NOT createSupabaseServerClient().
   // @supabase/ssr defaults to flowType:'pkce' — it generates a code verifier
   // server-side that the target user's browser can never supply.  The implicit
   // client sends hash-based tokens the user's browser can call setSession() with
   // directly, bypassing the code-verifier requirement entirely.
   const client = createSupabaseImplicitClient();
-  const { error } = await client.auth.resetPasswordForEmail(email, {
-    redirectTo: `${siteUrl}/auth/callback?next=/auth/set-password`,
-  });
-  if (error) throw new Error(`Failed to send reset email: ${error.message}`);
+
+  if (process.env.NODE_ENV === "development") {
+    console.log("[adminResetUserPassword] action=send_password_reset", {
+      targetEmail: email,
+      redirectTo,
+      supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+      anonKeyPresent: !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    });
+  }
+
+  const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
+
+  if (error) {
+    if (process.env.NODE_ENV === "development") {
+      console.error("[adminResetUserPassword] Supabase error:", {
+        message: error.message,
+        status: (error as { status?: number }).status,
+        name: error.name,
+      });
+    }
+    throw new Error(`Failed to send reset email: ${error.message}`);
+  }
+
+  if (process.env.NODE_ENV === "development") {
+    console.log("[adminResetUserPassword] success — reset email dispatched to", email);
+  }
 }
 
 // ─── Admin: invitation management ────────────────────────────────────────────
@@ -939,6 +963,7 @@ export const USER_MGMT_EVENT_TYPES = [
   "invitation_resent",
   "invitation_cancelled",
   "password_reset_sent",
+  "password_reset_failed",
   "user_suspended",
   "user_reactivated",
   "user_deactivated",
