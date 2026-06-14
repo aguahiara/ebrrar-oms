@@ -14,9 +14,23 @@ export default function SetPasswordPage() {
 
   useEffect(() => {
     const supabase = createSupabaseBrowserClient();
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setPageState(session ? "form" : "invalid");
+
+    // Listen for auth events — covers hash-based (implicit) flows where
+    // Supabase emits PASSWORD_RECOVERY or SIGNED_IN before getSession resolves.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" || (event === "SIGNED_IN" && session)) {
+        setPageState("form");
+      } else if (event === "SIGNED_OUT") {
+        setPageState("invalid");
+      }
     });
+
+    // Also check immediately for PKCE flow (session already in cookie).
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setPageState((prev) => (prev === "loading" ? (session ? "form" : "invalid") : prev));
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -64,7 +78,7 @@ export default function SetPasswordPage() {
 
         <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-8">
           {pageState === "loading" && (
-            <p className="text-sm text-zinc-500 text-center py-4">Verifying invitation…</p>
+            <p className="text-sm text-zinc-500 text-center py-4">Verifying link…</p>
           )}
 
           {pageState === "invalid" && (

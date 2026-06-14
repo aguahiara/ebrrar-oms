@@ -845,6 +845,54 @@ export async function adminResendInvitation(
   return { invitation: newInv as Record<string, unknown>, emailSent };
 }
 
+// ─── Admin: resend invitation by profile ID ───────────────────────────────────
+
+export async function adminResendInvitationForProfile(
+  profileId: string,
+  actorUserId: string,
+): Promise<{ emailSent: boolean }> {
+  const service = createSupabaseServiceClient();
+
+  const { data: profile, error: profileErr } = await service
+    .from("user_profiles")
+    .select("email, full_name")
+    .eq("id", profileId)
+    .single();
+  if (profileErr || !profile) throw new Error("User not found.");
+
+  // Find the latest resendable invitation (anything except accepted)
+  const { data: invitations } = await service
+    .from("user_invitations")
+    .select("id")
+    .eq("email", profile.email)
+    .neq("status", "accepted")
+    .order("invited_at", { ascending: false })
+    .limit(1);
+
+  if (invitations?.length) {
+    const { emailSent } = await adminResendInvitation(invitations[0].id, actorUserId);
+    return { emailSent };
+  }
+
+  // No resendable invitation — create a fresh one using the user's current role
+  const { data: roles } = await service
+    .from("role_assignments")
+    .select("role, customer_id")
+    .eq("user_profile_id", profileId)
+    .eq("active", true)
+    .limit(1);
+
+  const activeRole = roles?.[0];
+  const { emailSent } = await adminCreateInvitation({
+    email: profile.email,
+    full_name: profile.full_name ?? undefined,
+    role: (activeRole?.role ?? "corporate_employee") as UserRole,
+    customer_id: activeRole?.customer_id ?? null,
+    invited_by: actorUserId,
+  });
+  return { emailSent };
+}
+
 // ─── Admin: audit log ─────────────────────────────────────────────────────────
 
 export async function adminListAuditEvents(opts?: {

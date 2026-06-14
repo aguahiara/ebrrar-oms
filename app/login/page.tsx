@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase-client";
 
 export default function LoginPage() {
@@ -10,6 +10,22 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [magicSent, setMagicSent] = useState(false);
+
+  // If Supabase sends the user here with a recovery or invite token in the
+  // URL hash (implicit flow fallback), detect the auth event and forward them
+  // to /auth/set-password where they can actually set their password.
+  useEffect(() => {
+    const supabase = createSupabaseBrowserClient();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") {
+        // Only intercept if we have hash tokens — normal sign-ins go to /select-role
+        if (typeof window !== "undefined" && window.location.hash.includes("access_token")) {
+          window.location.href = "/auth/set-password";
+        }
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

@@ -9,6 +9,8 @@ import {
   adminDeactivateUser,
   adminCountActiveSuperAdmins,
   adminGetProfileIdForAuthUser,
+  adminResetUserPassword,
+  adminResendInvitationForProfile,
   logAuditEvent,
 } from "@/lib/auth";
 import type { AppSession, UserRole } from "@/lib/auth-types";
@@ -166,6 +168,41 @@ export async function POST(request: NextRequest, { params }: Params) {
       if (guard) return guard;
       await adminDeactivateUser(id, actorId, actorRole);
       return NextResponse.json({ ok: true });
+    }
+
+    // ── send_password_reset ──────────────────────────────────────────────────
+    if (body.action === "send_password_reset") {
+      const user = await adminGetUserProfileWithRoles(id);
+      if (!user) return NextResponse.json({ error: "User not found." }, { status: 404 });
+
+      await adminResetUserPassword(user.email);
+
+      await logAuditEvent({
+        event_type: "password_reset_sent",
+        actor_user_id: actorId,
+        actor_role: actorRole,
+        target_type: "user_profile",
+        target_id: id,
+        after: { email: user.email },
+      });
+
+      return NextResponse.json({ ok: true });
+    }
+
+    // ── resend_invitation ────────────────────────────────────────────────────
+    if (body.action === "resend_invitation") {
+      const { emailSent } = await adminResendInvitationForProfile(id, actorId);
+
+      await logAuditEvent({
+        event_type: "invitation_resent",
+        actor_user_id: actorId,
+        actor_role: actorRole,
+        target_type: "user_profile",
+        target_id: id,
+        after: { email_sent: emailSent },
+      });
+
+      return NextResponse.json({ ok: true, emailSent });
     }
 
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });

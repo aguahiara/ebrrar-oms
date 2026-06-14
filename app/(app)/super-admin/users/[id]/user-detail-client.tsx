@@ -542,6 +542,65 @@ export default function UserDetailClient({
     );
   }
 
+  // ── Access & security section ─────────────────────────────────────────────
+
+  function AccessSection() {
+    const canReset = user.status === "active" || user.status === "suspended";
+    const canResend = user.status === "invited";
+
+    if (!canReset && !canResend) return null;
+
+    async function accessAction(action: string, successMsg: string) {
+      setActionSaving(true);
+      setFlash(null);
+      try {
+        const res = await fetch(API(user.id), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        await safeJson<{ ok: boolean }>(res);
+        showFlash("ok", successMsg);
+      } catch (err) {
+        showFlash("err", err instanceof Error ? err.message : "Action failed.");
+      } finally {
+        setActionSaving(false);
+      }
+    }
+
+    return (
+      <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-6">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50 mb-1">
+          Access &amp; security
+        </h2>
+        <p className="text-xs text-zinc-400 mb-4">
+          Email will be sent to{" "}
+          <span className="font-medium text-zinc-500">{user.email}</span>.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {canReset && (
+            <button
+              onClick={() => accessAction("send_password_reset", "Password reset email sent.")}
+              disabled={saving}
+              className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 text-xs font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 transition"
+            >
+              Send password reset
+            </button>
+          )}
+          {canResend && (
+            <button
+              onClick={() => accessAction("resend_invitation", "Invitation email sent.")}
+              disabled={saving}
+              className="px-3 py-1.5 rounded-lg border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-400 text-xs font-medium hover:bg-blue-50 dark:hover:bg-blue-950/30 disabled:opacity-50 transition"
+            >
+              Resend invitation
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
@@ -587,6 +646,7 @@ export default function UserDetailClient({
       <ProfileSection />
       <RoleSection />
       <StatusSection />
+      <AccessSection />
       <AuditSection />
     </div>
   );
