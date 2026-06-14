@@ -17,7 +17,8 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/select-role";
+  const nextParam = searchParams.get("next");
+  const next = nextParam ?? "/select-role";
 
   if (code) {
     const supabase = await createSupabaseServerClient();
@@ -39,6 +40,18 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // Something went wrong — send back to login with error flag
+  // No code present, or code exchange failed.
+  //
+  // With implicit flow (used by server-initiated password reset and invite
+  // emails) Supabase puts the session tokens in the URL hash, which is
+  // invisible to this server handler.  If an explicit `next` was provided,
+  // redirect there — the destination page will parse the hash and call
+  // setSession() itself.  The browser preserves hash fragments through
+  // same-origin server redirects, so the tokens survive the hop.
+  if (nextParam) {
+    return NextResponse.redirect(`${origin}${next}`);
+  }
+
+  // No next param and no code — genuine failure.
   return NextResponse.redirect(`${origin}/login?error=auth_callback_failed`);
 }

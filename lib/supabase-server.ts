@@ -37,6 +37,28 @@ export async function createSupabaseServerClient() {
 }
 
 /**
+ * Plain supabase-js client with explicit implicit flow.
+ *
+ * Use this for server-side operations that trigger emails to OTHER users
+ * (password reset, magic links). Do NOT use the SSR client for these —
+ * @supabase/ssr defaults to flowType:'pkce' and stores the code verifier in
+ * the server request context. The target user's browser has no verifier, so
+ * exchangeCodeForSession fails and they end up on the error/login page.
+ *
+ * With implicit flow Supabase encodes the session directly in the URL hash,
+ * which the user's browser can call setSession() with regardless of context.
+ */
+export function createSupabaseImplicitClient() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      auth: { flowType: "implicit", autoRefreshToken: false, persistSession: false },
+    },
+  );
+}
+
+/**
  * Server-side Supabase client that uses the SERVICE ROLE key.
  * Only use this in trusted server contexts (admin operations, invitations).
  * Never expose the service role key to the browser.

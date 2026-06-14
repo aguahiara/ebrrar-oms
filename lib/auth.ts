@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createSupabaseServerClient, createSupabaseServiceClient } from "@/lib/supabase-server";
+import { createSupabaseServerClient, createSupabaseServiceClient, createSupabaseImplicitClient } from "@/lib/supabase-server";
 import type {
   AppSession,
   CreateInvitationInput,
@@ -733,8 +733,13 @@ export async function adminResetUserPassword(email: string): Promise<void> {
     process.env.NEXT_PUBLIC_SITE_URL ??
     process.env.NEXTAUTH_URL ??
     "http://localhost:3000";
-  const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+  // Must use the implicit-flow client, NOT createSupabaseServerClient().
+  // @supabase/ssr defaults to flowType:'pkce' — it generates a code verifier
+  // server-side that the target user's browser can never supply.  The implicit
+  // client sends hash-based tokens the user's browser can call setSession() with
+  // directly, bypassing the code-verifier requirement entirely.
+  const client = createSupabaseImplicitClient();
+  const { error } = await client.auth.resetPasswordForEmail(email, {
     redirectTo: `${siteUrl}/auth/callback?next=/auth/set-password`,
   });
   if (error) throw new Error(`Failed to send reset email: ${error.message}`);

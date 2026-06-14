@@ -15,22 +15,44 @@ export default function SetPasswordPage() {
   useEffect(() => {
     const supabase = createSupabaseBrowserClient();
 
-    // Listen for auth events — covers hash-based (implicit) flows where
-    // Supabase emits PASSWORD_RECOVERY or SIGNED_IN before getSession resolves.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "PASSWORD_RECOVERY" || (event === "SIGNED_IN" && session)) {
-        setPageState("form");
-      } else if (event === "SIGNED_OUT") {
-        setPageState("invalid");
+    async function init() {
+      // ── Implicit-flow path (server-initiated emails) ─────────────────────
+      // Supabase encodes the session as hash tokens: #access_token=...&type=recovery
+      // The @supabase/ssr browser client uses flowType:'pkce' and will NOT
+      // auto-process these tokens, so we parse and exchange them explicitly.
+      const hash = typeof window !== "undefined" ? window.location.hash : "";
+      if (hash.includes("access_token")) {
+        const params = new URLSearchParams(hash.slice(1));
+        const accessToken = params.get("access_token");
+        const refreshToken = params.get("refresh_token");
+        if (accessToken && refreshToken) {
+          const { data, error } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          // Clean up — remove tokens from the address bar
+          history.replaceState(null, "", window.location.pathname + window.location.search);
+          if (!error && data.session) {
+            // Ensure profile exists and wire up any pending invitation role
+            try {
+              await supabase.rpc("ensure_user_profile");
+              await supabase.rpc("accept_invitation_for_current_user");
+            } catch { /* no-op if already done */ }
+            setPageState("form");
+          } else {
+            setPageState("invalid");
+          }
+          return;
+        }
       }
-    });
 
-    // Also check immediately for PKCE flow (session already in cookie).
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setPageState((prev) => (prev === "loading" ? (session ? "form" : "invalid") : prev));
-    });
+      // ── PKCE path (magic-link / OAuth) ───────────────────────────────────
+      // Session was already exchanged by /auth/callback and stored in cookies.
+      const { data: { session } } = await supabase.auth.getSession();
+      setPageState(session ? "form" : "invalid");
+    }
 
-    return () => subscription.unsubscribe();
+    init();
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
