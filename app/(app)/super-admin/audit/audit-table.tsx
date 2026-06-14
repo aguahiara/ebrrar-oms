@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import type { EnrichedAuditEvent } from "@/lib/auth-types";
 import { ROLE_LABELS } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/date-format";
@@ -249,9 +249,8 @@ export default function AuditTable({ eventTypes }: { eventTypes: string[] }) {
                   const hasDetail = e.before || e.after;
 
                   return (
-                    <>
+                    <React.Fragment key={e.id}>
                       <tr
-                        key={e.id}
                         className={`border-b border-zinc-100 dark:border-zinc-800 last:border-0 ${hasDetail ? "cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/50" : ""}`}
                         onClick={() => hasDetail && setExpanded(isOpen ? null : e.id)}
                       >
@@ -321,7 +320,7 @@ export default function AuditTable({ eventTypes }: { eventTypes: string[] }) {
 
                       {/* Expanded detail row */}
                       {isOpen && (
-                        <tr key={`${e.id}-detail`} className="bg-zinc-50 dark:bg-zinc-800/40 border-b border-zinc-100 dark:border-zinc-800">
+                        <tr className="bg-zinc-50 dark:bg-zinc-800/40 border-b border-zinc-100 dark:border-zinc-800">
                           <td colSpan={6} className="px-6 py-4">
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                               {e.before && (
@@ -350,7 +349,7 @@ export default function AuditTable({ eventTypes }: { eventTypes: string[] }) {
                           </td>
                         </tr>
                       )}
-                    </>
+                    </React.Fragment>
                   );
                 })}
               </tbody>
