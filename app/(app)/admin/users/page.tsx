@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { UserProfile, RoleAssignment } from "@/lib/auth-types";
 import { ROLE_LABELS } from "@/lib/permissions";
+import { formatDate } from "@/lib/date-format";
 
 type ProfileWithRoles = UserProfile & { roles?: RoleAssignment[] };
 
@@ -188,7 +189,7 @@ function UserRow({
           {profile.roles?.filter((r) => r.active).map((r) => ROLE_LABELS[r.role]).join(", ") || "—"}
         </td>
         <td className="px-4 py-3 text-zinc-400 hidden lg:table-cell text-xs">
-          {new Date(profile.created_at).toLocaleDateString()}
+          {formatDate(profile.created_at)}
         </td>
         <td className="px-4 py-3 text-right">
           <div className="flex items-center justify-end gap-1.5">

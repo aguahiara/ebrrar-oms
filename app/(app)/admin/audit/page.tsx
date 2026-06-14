@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import type { AuditEvent } from "@/lib/auth-types";
+import { formatDateTime } from "@/lib/date-format";
 
 const PAGE_SIZE = 50;
 
@@ -136,7 +137,7 @@ export default function AuditLogPage() {
                       className="border-b border-zinc-100 dark:border-zinc-800 last:border-0 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
                     >
                       <td className="px-4 py-3 text-xs text-zinc-400 tabular-nums whitespace-nowrap">
-                        {new Date(e.created_at).toLocaleString()}
+                        {formatDateTime(e.created_at)}
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${colour}`}>

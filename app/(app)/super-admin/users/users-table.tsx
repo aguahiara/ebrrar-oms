@@ -4,6 +4,7 @@ import { useState, useMemo, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { UserListRow } from "@/lib/auth-types";
 import { ROLE_LABELS } from "@/lib/permissions";
+import { formatDate } from "@/lib/date-format";
 
 // ─── Badges ──────────────────────────────────────────────────────────────────
 
@@ -49,14 +50,6 @@ function Badge({
   );
 }
 
-function fmt(dateStr: string | null | undefined) {
-  if (!dateStr) return "—";
-  return new Date(dateStr).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
 
 // ─── Row ──────────────────────────────────────────────────────────────────────
 
@@ -121,12 +114,12 @@ function UserRow({
 
         {/* Created */}
         <td className="px-4 py-3 text-zinc-400 text-xs hidden xl:table-cell whitespace-nowrap">
-          {fmt(user.created_at)}
+          {formatDate(user.created_at)}
         </td>
 
         {/* Last changed */}
         <td className="px-4 py-3 text-zinc-400 text-xs hidden 2xl:table-cell whitespace-nowrap">
-          {fmt(lastChanged)}
+          {formatDate(lastChanged)}
         </td>
 
         {/* Actions */}

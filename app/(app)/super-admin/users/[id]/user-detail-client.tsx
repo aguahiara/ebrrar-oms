@@ -4,6 +4,7 @@ import { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { UserProfile, RoleAssignment, UserRole, AuditEvent } from "@/lib/auth-types";
 import { ROLE_LABELS } from "@/lib/permissions";
+import { formatDate, formatDateTime } from "@/lib/date-format";
 
 type ProfileWithRoles = UserProfile & { roles: RoleAssignment[] };
 type Customer = { id: string; display_name: string };
@@ -189,15 +190,11 @@ export default function UserDetailClient({
             </div>
             <div>
               <dt className="text-xs text-zinc-500">Member since</dt>
-              <dd className="text-zinc-900 dark:text-zinc-100">
-                {new Date(user.created_at).toLocaleDateString()}
-              </dd>
+              <dd className="text-zinc-900 dark:text-zinc-100">{formatDate(user.created_at)}</dd>
             </div>
             <div>
               <dt className="text-xs text-zinc-500">Last login</dt>
-              <dd className="text-zinc-900 dark:text-zinc-100">
-                {user.last_login_at ? new Date(user.last_login_at).toLocaleDateString() : "—"}
-              </dd>
+              <dd className="text-zinc-900 dark:text-zinc-100">{formatDate(user.last_login_at)}</dd>
             </div>
           </dl>
         )}
@@ -507,7 +504,7 @@ export default function UserDetailClient({
               {events.map((e) => (
                 <div key={e.id} className="flex items-start gap-3 text-xs">
                   <span className="text-zinc-400 shrink-0 tabular-nums pt-0.5">
-                    {new Date(e.created_at).toLocaleString()}
+                    {formatDateTime(e.created_at)}
                   </span>
                   <span className="font-mono text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded">
                     {e.event_type}
