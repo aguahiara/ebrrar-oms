@@ -74,6 +74,30 @@ export default function LoginPage() {
       });
   }, []);
 
+  // If Supabase sends the user here with a recovery or invite token in the
+  // URL hash (implicit flow), detect and exchange them, then redirect to
+  // /auth/set-password.  We parse the hash directly rather than relying on
+  // onAuthStateChange because the @supabase/ssr browser client uses
+  // flowType:'pkce' and does not auto-process implicit hash tokens.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const hash = window.location.hash;
+    if (!hash.includes("access_token")) return;
+
+    const params = new URLSearchParams(hash.slice(1));
+    const accessToken = params.get("access_token");
+    const refreshToken = params.get("refresh_token");
+    const type = params.get("type");
+
+    if (accessToken && refreshToken && (type === "recovery" || type === "invite")) {
+      const supabase = createSupabaseBrowserClient();
+      supabase.auth
+        .setSession({ access_token: accessToken, refresh_token: refreshToken })
+        .then(() => { window.location.href = "/auth/set-password"; })
+        .catch(() => { /* leave user on login page if tokens are invalid */ });
+    }
+  }, []);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);

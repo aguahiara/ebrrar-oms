@@ -19,6 +19,7 @@ export type UserProfile = {
   status: UserProfileStatus;
   default_role: string | null;
   default_customer_id: string | null;
+  status_changed_at: string | null;
   last_login_at: string | null;
   created_at: string;
   created_by: string | null;
@@ -51,8 +52,11 @@ export type UserInvitation = {
   accepted_at: string | null;
   expires_at: string | null;
   status: "pending" | "accepted" | "expired" | "cancelled";
+  cancelled_by: string | null;
+  cancelled_at: string | null;
   // joined
   customer_name?: string;
+  invited_by_name?: string;
 };
 
 export type AuditEvent = {
@@ -70,6 +74,13 @@ export type AuditEvent = {
   created_at: string;
 };
 
+export type EnrichedAuditEvent = AuditEvent & {
+  actor_name: string | null;
+  actor_email: string | null;
+  target_name: string | null;
+  target_email: string | null;
+};
+
 /** The resolved session used throughout the app shell. */
 export type AppSession = {
   user: {
@@ -79,6 +90,12 @@ export type AppSession = {
   profile: UserProfile;
   selectedRole: RoleAssignment;
   allRoles: RoleAssignment[];
+};
+
+export type UserListRow = UserProfile & {
+  roles: RoleAssignment[];
+  latest_invitation_status: string | null;
+  latest_invitation_at: string | null;
 };
 
 export type CreateUserProfileInput = {

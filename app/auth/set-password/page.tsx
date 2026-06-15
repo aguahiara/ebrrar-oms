@@ -100,7 +100,7 @@ export default function SetPasswordPage() {
 
         <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-8">
           {pageState === "loading" && (
-            <p className="text-sm text-zinc-500 text-center py-4">Verifying invitation…</p>
+            <p className="text-sm text-zinc-500 text-center py-4">Verifying link…</p>
           )}
 
           {pageState === "invalid" && (

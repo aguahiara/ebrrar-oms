@@ -66,8 +66,10 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
       ],
     },
     { label: "Reports", href: "/management/dashboard" },
-    { label: "Users & Roles", href: "/admin/users" },
+    { label: "Users & Roles", href: "/super-admin/users" },
+    { label: "Audit Trail", href: "/super-admin/audit" },
     { label: "Invitations", href: "/admin/invitations" },
+    { label: "Audit Log", href: "/admin/audit" },
   ],
 
   ebrrar_operations_admin: [
@@ -264,6 +266,7 @@ export const SHARED_AUTHENTICATED_ROUTES = [
   "/select-role",
   "/auth/",
   "/unauthorized",
+  "/auth/suspended",
 ];
 
 // Public routes (no auth required)
