@@ -40,5 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# supabase CLI link state (not project config)
-/supabase/.temp
+# Supabase CLI
+supabase/.temp/
+supabase/.branches/

@@ -15,44 +15,44 @@ export default function SetPasswordPage() {
   useEffect(() => {
     const supabase = createSupabaseBrowserClient();
 
-    async function init() {
-      // ── Implicit-flow path (server-initiated emails) ─────────────────────
-      // Supabase encodes the session as hash tokens: #access_token=...&type=recovery
-      // The @supabase/ssr browser client uses flowType:'pkce' and will NOT
-      // auto-process these tokens, so we parse and exchange them explicitly.
-      const hash = typeof window !== "undefined" ? window.location.hash : "";
-      if (hash.includes("access_token")) {
-        const params = new URLSearchParams(hash.slice(1));
-        const accessToken = params.get("access_token");
-        const refreshToken = params.get("refresh_token");
-        if (accessToken && refreshToken) {
-          const { data, error } = await supabase.auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
-          });
-          // Clean up — remove tokens from the address bar
-          history.replaceState(null, "", window.location.pathname + window.location.search);
-          if (!error && data.session) {
-            // Ensure profile exists and wire up any pending invitation role
-            try {
-              await supabase.rpc("ensure_user_profile");
-              await supabase.rpc("accept_invitation_for_current_user");
-            } catch { /* no-op if already done */ }
-            setPageState("form");
-          } else {
-            setPageState("invalid");
-          }
-          return;
-        }
-      }
+    // ── Hash-based token fallback ──────────────────────────────────────────
+    // The normal path is: /login detects the hash, calls setSession(), then
+    // redirects here with a cookie-backed session already established.
+    //
+    // Belt-and-suspenders: if Supabase ever directs a recovery/invite link
+    // straight to /auth/set-password (e.g. a future config change), we handle
+    // the hash here too so the page always works regardless of landing path.
+    const rawHash = window.location.hash;
+    if (rawHash.includes("access_token")) {
+      const params      = new URLSearchParams(rawHash.slice(1));
+      const accessToken  = params.get("access_token");
+      const refreshToken = params.get("refresh_token");
 
-      // ── PKCE path (magic-link / OAuth) ───────────────────────────────────
-      // Session was already exchanged by /auth/callback and stored in cookies.
-      const { data: { session } } = await supabase.auth.getSession();
-      setPageState(session ? "form" : "invalid");
+      if (accessToken && refreshToken) {
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + window.location.search,
+        );
+        supabase.auth
+          .setSession({ access_token: accessToken, refresh_token: refreshToken })
+          .then(({ error }) => {
+            setPageState(error ? "invalid" : "form");
+          });
+        return; // onAuthStateChange below will fire once setSession resolves
+      }
     }
 
-    init();
+    // ── Cookie-backed session (normal path) ───────────────────────────────
+    // onAuthStateChange fires once the SDK has fully settled — more reliable
+    // than a one-shot getSession() call, which can return null if the session
+    // cookie hasn't been read yet at the time the effect runs.
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setPageState(session ? "form" : "invalid");
+    });
+    return () => subscription.unsubscribe();
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
