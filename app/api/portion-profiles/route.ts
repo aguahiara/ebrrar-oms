@@ -4,6 +4,7 @@ import {
 } from "@/lib/portion-profiles";
 import { NextResponse } from "next/server";
 import { getAppSession } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 
 export async function GET(request: Request) {
   const session = await getAppSession();
@@ -24,6 +25,16 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const session = await getAppSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // Writes require the portion-profile management permission (Catering /
+  // Operations admins). Viewing roles (kitchen, management) keep GET access.
+  if (!hasPermission(session.selectedRole.role, "manage_portion_profiles")) {
+    return NextResponse.json(
+      { error: "You do not have permission to create portion profiles." },
+      { status: 403 },
+    );
+  }
+
   try {
     const body = await request.json();
     const { customer_id, name, effective_from, effective_to, default_overage_percentage, notes } =

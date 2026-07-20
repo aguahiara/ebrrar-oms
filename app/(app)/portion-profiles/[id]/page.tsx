@@ -9,7 +9,9 @@ import type {
   PortionProfileStatus,
   UpsertPortionComponentInput,
   UpsertPackagingProfileInput,
+  UpsertProteinRuleInput,
 } from "@/lib/portion-types";
+import type { MealCategory, PortionProteinRule } from "@/lib/kitchen-types";
 import { CopyProfileModal } from "@/app/(app)/portion-profiles/[id]/copy-modal";
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
@@ -51,6 +53,40 @@ function blankComponent(): LocalComponent {
 function toLocalComponents(components: PortionComponent[]): LocalComponent[] {
   return components.map((c) => ({ ...c, _key: c.id }));
 }
+
+type LocalProteinRule = UpsertProteinRuleInput & { _key: string };
+
+function blankProteinRule(): LocalProteinRule {
+  return {
+    _key: crypto.randomUUID(),
+    protein_type: "",
+    default_quantity: 1,
+    unit: "Pieces",
+    default_cut: null,
+    default_size: null,
+    default_subtype: null,
+    sort_order: 0,
+  };
+}
+
+function toLocalProteinRules(rules: PortionProteinRule[]): LocalProteinRule[] {
+  return rules.map((r) => ({ ...r, _key: r.id }));
+}
+
+/**
+ * The six standard proteins every customer profile should define, with
+ * sensible defaults. Names are the CANONICAL vocabulary spellings from
+ * lib/parse-order.ts ("Assorted Meat", "Goatmeat") so the kitchen
+ * calculation's rule matching finds them.
+ */
+const STANDARD_PROTEIN_RULES: Omit<LocalProteinRule, "_key">[] = [
+  { protein_type: "Beef", default_quantity: 1, unit: "Pieces", default_cut: null, default_size: null, default_subtype: null, sort_order: 0 },
+  { protein_type: "Assorted Meat", default_quantity: 1, unit: "Pieces", default_cut: null, default_size: null, default_subtype: null, sort_order: 1 },
+  { protein_type: "Goatmeat", default_quantity: 1, unit: "Pieces", default_cut: null, default_size: null, default_subtype: null, sort_order: 2 },
+  { protein_type: "Chicken", default_quantity: 1, unit: "Pieces", default_cut: "Cut 4", default_size: null, default_subtype: null, sort_order: 3 },
+  { protein_type: "Turkey", default_quantity: 1, unit: "Pieces", default_cut: null, default_size: "Large", default_subtype: null, sort_order: 4 },
+  { protein_type: "Fish", default_quantity: 1, unit: "Pieces", default_cut: null, default_size: null, default_subtype: "Hake", sort_order: 5 },
+];
 
 function blankPackaging(): UpsertPackagingProfileInput {
   return {
@@ -107,6 +143,12 @@ export default function PortionProfileDetailPage() {
   // Components table
   const [components, setComponents] = useState<LocalComponent[]>([]);
 
+  // Meal Category Master (active categories drive the component category select)
+  const [mealCategories, setMealCategories] = useState<MealCategory[]>([]);
+
+  // Protein portion rules table
+  const [proteinRules, setProteinRules] = useState<LocalProteinRule[]>([]);
+
   // Packaging form
   const [packaging, setPackaging] = useState<UpsertPackagingProfileInput>(blankPackaging());
 
@@ -135,6 +177,7 @@ export default function PortionProfileDetailPage() {
         setDefaultOverage(String(p.default_overage_percentage ?? 0));
         setNotes(p.notes ?? "");
         setComponents(toLocalComponents(p.components));
+        setProteinRules(toLocalProteinRules(p.protein_rules ?? []));
         setPackaging(packagingToForm(p.packaging));
         setLoading(false);
         setLoadError(null);
@@ -148,6 +191,18 @@ export default function PortionProfileDetailPage() {
     return () => { alive = false; };
   }, [id, refreshKey]);
 
+  // Load active meal categories once (portion rules can be added for any of them).
+  useEffect(() => {
+    fetch("/api/meal-categories?active=true")
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) setMealCategories(data as MealCategory[]);
+      })
+      .catch(() => {
+        /* select falls back to free-text values already on the profile */
+      });
+  }, []);
+
   async function handleSave() {
     setSaveError(null);
     setSaveSuccess(null);
@@ -158,6 +213,21 @@ export default function PortionProfileDetailPage() {
     const overagePct = Number(defaultOverage);
     if (isNaN(overagePct) || overagePct < 0 || overagePct > 100) {
       setSaveError("Default overage % must be between 0 and 100.");
+      return;
+    }
+    for (const r of proteinRules) {
+      if (!r.protein_type.trim()) {
+        setSaveError("All protein rows must have a protein type.");
+        return;
+      }
+      if (r.default_quantity <= 0) {
+        setSaveError("All protein default quantities must be greater than 0.");
+        return;
+      }
+    }
+    const proteinTypes = proteinRules.map((r) => r.protein_type.trim().toLowerCase());
+    if (new Set(proteinTypes).size !== proteinTypes.length) {
+      setSaveError("Each protein type may only appear once.");
       return;
     }
     for (const c of components) {
@@ -198,6 +268,16 @@ export default function PortionProfileDetailPage() {
             alternative_quantity: c.alternative_quantity,
             alternative_quantity_label: c.alternative_quantity_label,
             overage_percentage: c.overage_percentage,
+            sort_order: i,
+          })),
+          protein_rules: proteinRules.map((r, i) => ({
+            id: r.id,
+            protein_type: r.protein_type.trim(),
+            default_quantity: Number(r.default_quantity),
+            unit: r.unit,
+            default_cut: r.default_cut || null,
+            default_size: r.default_size || null,
+            default_subtype: r.default_subtype || null,
             sort_order: i,
           })),
           packaging,
@@ -287,6 +367,33 @@ export default function PortionProfileDetailPage() {
       next.splice(idx + 1, 0, copy);
       return next;
     });
+  }
+
+  // ─── Protein rule table helpers ──────────────────────────────────────────────
+
+  function addProteinRule() {
+    setProteinRules((prev) => [...prev, blankProteinRule()]);
+  }
+
+  /** Appends any of the six standard proteins the profile doesn't have yet. */
+  function addStandardProteins() {
+    setProteinRules((prev) => {
+      const existing = new Set(prev.map((r) => r.protein_type.trim().toLowerCase()));
+      const missing = STANDARD_PROTEIN_RULES.filter(
+        (r) => !existing.has(r.protein_type.toLowerCase()),
+      ).map((r) => ({ ...r, _key: crypto.randomUUID() }));
+      return [...prev, ...missing];
+    });
+  }
+
+  function removeProteinRule(key: string) {
+    setProteinRules((prev) => prev.filter((r) => r._key !== key));
+  }
+
+  function updateProteinRule(key: string, field: keyof LocalProteinRule, value: unknown) {
+    setProteinRules((prev) =>
+      prev.map((r) => (r._key === key ? { ...r, [field]: value } : r)),
+    );
   }
 
   // ─── Packaging helpers ────────────────────────────────────────────────────────
@@ -538,16 +645,35 @@ export default function PortionProfileDetailPage() {
                         className="border-b border-zinc-100 dark:border-zinc-800"
                       >
                         <td className="px-3 py-2">
-                          <input
-                            type="text"
+                          <select
                             value={comp.meal_category}
-                            onChange={(e) =>
-                              updateComponent(comp._key, "meal_category", e.target.value)
-                            }
-                            placeholder="e.g. Rice Meal"
+                            onChange={(e) => {
+                              const name = e.target.value;
+                              updateComponent(comp._key, "meal_category", name);
+                              // Prefill the unit from the category's default
+                              // when the row doesn't have one yet.
+                              const cat = mealCategories.find((c) => c.name === name);
+                              if (cat && !comp.unit.trim()) {
+                                updateComponent(comp._key, "unit", cat.default_unit);
+                              }
+                            }}
                             disabled={!canEdit}
-                            className="w-32 rounded border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-400 disabled:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
-                          />
+                            className="w-36 rounded border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-400 disabled:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                          >
+                            {!comp.meal_category && <option value="">Select…</option>}
+                            {/* Keep legacy / inactive values selectable. */}
+                            {comp.meal_category &&
+                              !mealCategories.some((c) => c.name === comp.meal_category) && (
+                                <option value={comp.meal_category}>
+                                  {comp.meal_category}
+                                </option>
+                              )}
+                            {mealCategories.map((c) => (
+                              <option key={c.id} value={c.name}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
                         </td>
                         <td className="px-3 py-2">
                           <input
@@ -671,6 +797,206 @@ export default function PortionProfileDetailPage() {
                 <p className="text-xs text-zinc-400 dark:text-zinc-500">
                   Leave Overage % blank to inherit the profile default (
                   {defaultOverage || 0}%).
+                </p>
+              </div>
+            )}
+          </section>
+
+          {/* Section B2 — Protein Portions */}
+          <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4 dark:border-zinc-800">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                  Protein Portions
+                </h2>
+                <p className="mt-0.5 text-xs text-zinc-400 dark:text-zinc-500">
+                  Default quantity and cut/size/type applied when an order does not state them.
+                </p>
+              </div>
+              {canEdit && (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={addStandardProteins}
+                    title="Adds Beef, Assorted Meat, Goatmeat, Chicken (Cut 4), Turkey (Large), and Fish (Hake) — skipping any already present"
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-sm hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    + Add Standard Proteins
+                  </button>
+                  <button
+                    onClick={addProteinRule}
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-sm hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    + Add Protein
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-zinc-100 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900">
+                    {[
+                      "Protein Type",
+                      "Default Qty",
+                      "Unit",
+                      "Default Cut",
+                      "Default Size",
+                      "Default Type",
+                      "",
+                    ].map((h) => (
+                      <th
+                        key={h}
+                        className="px-3 py-2.5 text-left text-xs font-medium text-zinc-500 dark:text-zinc-400"
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {proteinRules.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400"
+                      >
+                        No protein rules yet.{" "}
+                        {canEdit && (
+                          <button
+                            onClick={addProteinRule}
+                            className="font-medium text-zinc-700 underline dark:text-zinc-300"
+                          >
+                            Add one
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    proteinRules.map((rule) => (
+                      <tr
+                        key={rule._key}
+                        className="border-b border-zinc-100 dark:border-zinc-800"
+                      >
+                        <td className="px-3 py-2">
+                          <input
+                            type="text"
+                            value={rule.protein_type}
+                            onChange={(e) =>
+                              updateProteinRule(rule._key, "protein_type", e.target.value)
+                            }
+                            placeholder="e.g. Chicken"
+                            disabled={!canEdit}
+                            className="w-32 rounded border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-400 disabled:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="number"
+                            min="0.001"
+                            step="any"
+                            value={rule.default_quantity}
+                            onChange={(e) =>
+                              updateProteinRule(
+                                rule._key,
+                                "default_quantity",
+                                Number(e.target.value),
+                              )
+                            }
+                            disabled={!canEdit}
+                            className="w-16 rounded border border-zinc-200 bg-white px-2 py-1 text-right text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-400 disabled:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <select
+                            value={rule.unit}
+                            onChange={(e) =>
+                              updateProteinRule(rule._key, "unit", e.target.value)
+                            }
+                            disabled={!canEdit}
+                            className="w-20 rounded border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-400 disabled:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                          >
+                            <option value="Pieces">Pieces</option>
+                            <option value="Cuts">Cuts</option>
+                          </select>
+                        </td>
+                        <td className="px-3 py-2">
+                          <select
+                            value={rule.default_cut ?? ""}
+                            onChange={(e) =>
+                              updateProteinRule(
+                                rule._key,
+                                "default_cut",
+                                e.target.value || null,
+                              )
+                            }
+                            disabled={!canEdit}
+                            className="w-24 rounded border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-400 disabled:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                          >
+                            <option value="">—</option>
+                            <option value="Cut 4">Cut 4</option>
+                            <option value="Cut 8">Cut 8</option>
+                            <option value="Cut 10">Cut 10</option>
+                          </select>
+                        </td>
+                        <td className="px-3 py-2">
+                          <select
+                            value={rule.default_size ?? ""}
+                            onChange={(e) =>
+                              updateProteinRule(
+                                rule._key,
+                                "default_size",
+                                e.target.value || null,
+                              )
+                            }
+                            disabled={!canEdit}
+                            className="w-24 rounded border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-400 disabled:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                          >
+                            <option value="">—</option>
+                            <option value="Small">Small</option>
+                            <option value="Large">Large</option>
+                          </select>
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="text"
+                            value={rule.default_subtype ?? ""}
+                            onChange={(e) =>
+                              updateProteinRule(
+                                rule._key,
+                                "default_subtype",
+                                e.target.value || null,
+                              )
+                            }
+                            placeholder="e.g. Hake"
+                            disabled={!canEdit}
+                            className="w-24 rounded border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-400 disabled:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          {canEdit && (
+                            <button
+                              onClick={() => removeProteinRule(rule._key)}
+                              title="Remove row"
+                              className="rounded px-1.5 py-0.5 text-xs text-red-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {proteinRules.length > 0 && (
+              <div className="border-t border-zinc-100 px-6 py-3 dark:border-zinc-800">
+                <p className="text-xs text-zinc-400 dark:text-zinc-500">
+                  Cut applies to Chicken (Cut 4 = ¼ whole, Cut 8 = ⅛, Cut 10 = ⅒). Size
+                  applies to Turkey. Type applies to Fish. Unstated Turkey size defaults to
+                  Large; unstated Fish type defaults to Hake.
                 </p>
               </div>
             )}

@@ -63,6 +63,9 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
       children: [
         { label: "Daily Dashboard", href: "/production/daily-dashboard" },
         { label: "Kitchen Quantities", href: "/production-quantities" },
+        { label: "Kitchen Summary", href: "/production-quantities/kitchen-summary" },
+        { label: "Packing Manifest", href: "/production-quantities/manifest" },
+        { label: "Exception Report", href: "/production-quantities/assumptions" },
       ],
     },
     { label: "Reports", href: "/management/dashboard" },
@@ -93,6 +96,9 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
       children: [
         { label: "Daily Dashboard", href: "/production/daily-dashboard" },
         { label: "Kitchen Quantities", href: "/production-quantities" },
+        { label: "Kitchen Summary", href: "/production-quantities/kitchen-summary" },
+        { label: "Packing Manifest", href: "/production-quantities/manifest" },
+        { label: "Exception Report", href: "/production-quantities/assumptions" },
       ],
     },
     { label: "Reports", href: "/management/dashboard" },
@@ -100,7 +106,10 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
 
   kitchen_operations: [
     { label: "Today's Dashboard", href: "/kitchen/dashboard" },
+    { label: "Kitchen Summary", href: "/production-quantities/kitchen-summary" },
     { label: "Kitchen Quantities", href: "/production-quantities" },
+    { label: "Packing Manifest", href: "/production-quantities/manifest" },
+    { label: "Exception Report", href: "/production-quantities/assumptions" },
     { label: "Portion Specs", href: "/portion-profiles" },
     { label: "Order Review", href: "/dashboard" },
   ],

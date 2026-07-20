@@ -3,11 +3,13 @@ import {
   copyPortionProfile,
   fetchPortionProfileById,
   replacePortionComponents,
+  replaceProteinRules,
   updatePortionProfile,
   upsertPackagingProfile,
 } from "@/lib/portion-profiles";
 import { NextResponse } from "next/server";
 import { getAppSession } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -27,11 +29,19 @@ export async function GET(_request: Request, { params }: RouteContext) {
 export async function PATCH(request: Request, { params }: RouteContext) {
   const session = await getAppSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  if (!hasPermission(session.selectedRole.role, "manage_portion_profiles")) {
+    return NextResponse.json(
+      { error: "You do not have permission to edit portion profiles." },
+      { status: 403 },
+    );
+  }
+
   try {
     const { id } = await params;
     const body = await request.json();
 
-    const { components, packaging, ...profileFields } = body;
+    const { components, packaging, protein_rules, ...profileFields } = body;
 
     // Update profile header fields if any provided
     if (Object.keys(profileFields).length > 0) {
@@ -41,6 +51,11 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     // Replace components if provided
     if (Array.isArray(components)) {
       await replacePortionComponents(id, components);
+    }
+
+    // Replace protein portion rules if provided
+    if (Array.isArray(protein_rules)) {
+      await replaceProteinRules(id, protein_rules);
     }
 
     // Upsert packaging if provided
@@ -59,6 +74,15 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 export async function POST(request: Request, { params }: RouteContext) {
   const session = await getAppSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // Activate / deactivate / copy are all mutations.
+  if (!hasPermission(session.selectedRole.role, "manage_portion_profiles")) {
+    return NextResponse.json(
+      { error: "You do not have permission to modify portion profiles." },
+      { status: 403 },
+    );
+  }
+
   try {
     const { id } = await params;
     const body = await request.json();

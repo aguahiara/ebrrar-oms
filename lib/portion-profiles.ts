@@ -9,7 +9,9 @@ import type {
   UpdatePortionProfileInput,
   UpsertPackagingProfileInput,
   UpsertPortionComponentInput,
+  UpsertProteinRuleInput,
 } from "@/lib/portion-types";
+import type { PortionProteinRule } from "@/lib/kitchen-types";
 
 // ─── Portion Profiles ────────────────────────────────────────────────────────
 
@@ -46,7 +48,7 @@ export async function fetchPortionProfiles(filters?: {
 }
 
 export async function fetchPortionProfileById(id: string): Promise<PortionProfileDetail> {
-  const [profileRes, componentsRes, packagingRes] = await Promise.all([
+  const [profileRes, componentsRes, packagingRes, proteinRulesRes] = await Promise.all([
     supabase
       .from("portion_profiles")
       .select("*, customer:customer_id(display_name)")
@@ -63,6 +65,12 @@ export async function fetchPortionProfileById(id: string): Promise<PortionProfil
       .select("*")
       .eq("portion_profile_id", id)
       .maybeSingle(),
+    supabase
+      .from("portion_protein_rules")
+      .select("*")
+      .eq("portion_profile_id", id)
+      .order("sort_order")
+      .order("protein_type"),
   ]);
 
   if (profileRes.error) throw new Error(`Profile not found: ${profileRes.error.message}`);
@@ -82,6 +90,7 @@ export async function fetchPortionProfileById(id: string): Promise<PortionProfil
     ...profile,
     components: (componentsRes.data ?? []) as PortionComponent[],
     packaging: (packagingRes.data ?? null) as PackagingProfile | null,
+    protein_rules: (proteinRulesRes.data ?? []) as PortionProteinRule[],
   };
 }
 
@@ -219,6 +228,24 @@ export async function copyPortionProfile(
     if (compErr) throw new Error(`Failed to copy components: ${compErr.message}`);
   }
 
+  // Copy protein rules
+  if (source.protein_rules.length > 0) {
+    const newRules = source.protein_rules.map((r) => ({
+      portion_profile_id: newProfile.id,
+      protein_type: r.protein_type,
+      default_quantity: r.default_quantity,
+      unit: r.unit,
+      default_cut: r.default_cut,
+      default_size: r.default_size,
+      default_subtype: r.default_subtype,
+      sort_order: r.sort_order,
+    }));
+    const { error: rulesErr } = await supabase
+      .from("portion_protein_rules")
+      .insert(newRules);
+    if (rulesErr) throw new Error(`Failed to copy protein rules: ${rulesErr.message}`);
+  }
+
   // Copy packaging
   if (source.packaging) {
     const p = source.packaging;
@@ -305,6 +332,43 @@ export async function replacePortionComponents(
 
   if (error) throw new Error(`Failed to save components: ${error.message}`);
   return (data ?? []) as PortionComponent[];
+}
+
+/**
+ * Replaces all protein portion rules for a profile with the given list.
+ * Mirrors replacePortionComponents: delete-then-insert; the caller re-fetches
+ * after save so losing old UUIDs is fine.
+ */
+export async function replaceProteinRules(
+  profileId: string,
+  rules: UpsertProteinRuleInput[],
+): Promise<PortionProteinRule[]> {
+  const { error: delErr } = await supabase
+    .from("portion_protein_rules")
+    .delete()
+    .eq("portion_profile_id", profileId);
+  if (delErr) throw new Error(`Failed to clear protein rules: ${delErr.message}`);
+
+  if (rules.length === 0) return [];
+
+  const rows = rules.map((r, i) => ({
+    portion_profile_id: profileId,
+    protein_type: r.protein_type,
+    default_quantity: r.default_quantity,
+    unit: r.unit,
+    default_cut: r.default_cut ?? null,
+    default_size: r.default_size ?? null,
+    default_subtype: r.default_subtype ?? null,
+    sort_order: r.sort_order ?? i,
+  }));
+
+  const { data, error } = await supabase
+    .from("portion_protein_rules")
+    .insert(rows)
+    .select();
+
+  if (error) throw new Error(`Failed to save protein rules: ${error.message}`);
+  return (data ?? []) as PortionProteinRule[];
 }
 
 // ─── Packaging Profile ───────────────────────────────────────────────────────

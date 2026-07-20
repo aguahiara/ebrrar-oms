@@ -1,6 +1,8 @@
 // Types for the Portion Specifications and Production Quantity Planning feature.
 // (FR 5.3, 5.10, 5.11)
 
+import type { PortionProteinRule } from "@/lib/kitchen-types";
+
 export type PortionProfileStatus = "Draft" | "Active" | "Superseded" | "Inactive";
 
 export type PortionProfile = {
@@ -57,6 +59,8 @@ export type PackagingProfile = {
 export type PortionProfileDetail = PortionProfile & {
   components: PortionComponent[];
   packaging: PackagingProfile | null;
+  /** Protein portion rules (Phase 1 portioning module). */
+  protein_rules: PortionProteinRule[];
 };
 
 export type ProductionQuantityRun = {
@@ -173,6 +177,17 @@ export type UpsertPackagingProfileInput = {
   requires_allergen_flag?: boolean;
   reusable?: boolean;
   return_instructions?: string | null;
+};
+
+export type UpsertProteinRuleInput = {
+  id?: string;
+  protein_type: string;
+  default_quantity: number;
+  unit: "Pieces" | "Cuts";
+  default_cut?: string | null;
+  default_size?: string | null;
+  default_subtype?: string | null;
+  sort_order?: number;
 };
 
 export type CopyPortionProfileInput = {
