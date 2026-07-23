@@ -207,7 +207,13 @@ export type Permission =
   | "submit_employee_order"
   | "approve_menu"
   | "submit_corporate_summary"
-  | "manage_invitations";
+  | "manage_invitations"
+  // ── Direct Customer Ordering (Phase 1) ──
+  | "manage_direct_orders"
+  | "manage_direct_combos"
+  | "manage_retail_pricing"
+  | "record_direct_order_payment"
+  | "manage_direct_order_dispatch";
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   ebrrar_super_admin: [
@@ -226,6 +232,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "view_audit",
     "manage_settings",
     "manage_invitations",
+    // Direct Customer Ordering
+    "manage_direct_orders",
+    "manage_direct_combos",
+    "manage_retail_pricing",
+    "record_direct_order_payment",
+    "manage_direct_order_dispatch",
   ],
   ebrrar_operations_admin: [
     "manage_customers",
@@ -239,7 +251,16 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "resolve_exceptions",
     "release_dashboard",
     "view_reports",
+    // Direct Customer Ordering
+    "manage_direct_orders",
+    "manage_direct_combos",
+    "manage_retail_pricing",
+    "record_direct_order_payment",
+    "manage_direct_order_dispatch",
   ],
+  // Kitchen users read direct-order production & add-on summaries through their
+  // existing view_kitchen_quantities permission — they are intentionally NOT
+  // granted any direct-order management or customer financial permission.
   kitchen_operations: [
     "view_portion_profiles",
     "view_kitchen_quantities",
