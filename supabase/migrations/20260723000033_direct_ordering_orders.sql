@@ -186,10 +186,12 @@ create index if not exists idx_doic_type on direct_order_item_components (compon
 -- line may aggregate several components (e.g. main anchors the line; a side and
 -- a swallow ride the same line). The unique guard makes explosion idempotent and
 -- prevents double-counting.
---   link_role: 'anchor'  — the meal/soup that created the line
---              'side'     — a side held on an existing line
---              'swallow'  — a swallow held on an existing line
---              'protein'  — a protein written to order_protein_lines for the line
+--   link_role: 'anchor'          — the meal/soup that created the line
+--              'side'            — a side held on an existing line
+--              'swallow'         — a swallow held on an existing line
+--              'protein'         — a protein on its parent main/soup line
+--              'protein_carrier' — a protein on a dedicated protein-carrier line
+--                                  (no meal name; "Standalone Protein")
 create table if not exists direct_order_component_lines (
   id                             uuid primary key default gen_random_uuid(),
   direct_order_item_component_id uuid not null references direct_order_item_components(id) on delete cascade,
@@ -197,7 +199,7 @@ create table if not exists direct_order_component_lines (
   order_protein_line_id          uuid references order_protein_lines(id) on delete set null,
   link_role                      text not null,
   created_at                     timestamptz not null default now(),
-  constraint docl_role_check check (link_role in ('anchor', 'side', 'swallow', 'protein'))
+  constraint docl_role_check check (link_role in ('anchor', 'side', 'swallow', 'protein', 'protein_carrier'))
 );
 
 -- One operational link per component (prevents re-explosion double-counting).

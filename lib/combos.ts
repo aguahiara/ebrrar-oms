@@ -8,22 +8,41 @@
 // and every component is assigned to exactly one target, so nothing is
 // double-counted.
 //
-// Explosion rules (confirmed):
-//   • A primary meal or soup (kitchen_line) anchors a grouped meal order line.
-//   • One compatible single-portion side and one single-portion swallow may be
-//     HELD on the primary line (order_line.side_name / swallow_name).
-//   • Additional meal-bearing items and additional/multi-portion sides create
-//     their own order lines.
-//   • Proteins (protein_line) become order_protein_lines on the primary line;
-//     the kitchen engine multiplies protein quantity by the line quantity.
-//   • Drinks and non-kitchen extras (addon_summary) never enter order_line; they
-//     are counted in a dedicated add-on summary.
+// Unrestricted customised ordering
+// --------------------------------
+// A customised group need NOT contain a main meal or soup. Every component type
+// (main, soup, protein, side, swallow, drink, extra) is planned independently:
+//
+//   • Each kitchen main/soup → its own operational line (grouping preserved via
+//     direct_order_items; operational lines may differ and are linked through
+//     direct_order_component_lines).
+//   • Sides / swallows → held on a MEAL/soup line only when that accurately
+//     represents the selection and does not lose quantity (single portion, slot
+//     free); otherwise each gets its own production-counted line.
+//   • Proteins → order_protein_lines ONLY on a main/soup line whose quantity
+//     equals the item quantity (so the kitchen multiplies to the exact total).
+//     Proteins never attach to a side, swallow, other-kitchen, drink or add-on
+//     line. When no compatible main/soup line exists (protein-only, protein+side,
+//     protein+swallow, protein+drink, or a quantity mismatch) a dedicated
+//     PROTEIN-CARRIER line is created. The carrier has NO meal name, so it is
+//     never counted as a meal — it only carries the protein (order_protein_lines
+//     requires an order_line parent) and is persisted with a "Standalone Protein"
+//     note and order_source = 'direct_customer'.
+//   • Drinks / non-kitchen extras → add-on summary (never an order_line) unless
+//     an extra is explicitly configured operational_treatment='kitchen_line',
+//     in which case it becomes its own production-counted line.
 
 import type {
   ComponentType,
   ItemType,
   OperationalTreatment,
 } from "./direct-order-types";
+
+/**
+ * Note persisted on a protein-carrier order line (order_line.line_notes) and
+ * rendered on customer/packaging displays instead of a blank meal name.
+ */
+export const STANDALONE_PROTEIN_LABEL = "Standalone Protein";
 
 // ─── Planner input ────────────────────────────────────────────────────────────
 
@@ -56,6 +75,9 @@ export type ExplosionInput = {
 
 // ─── Planner output ───────────────────────────────────────────────────────────
 
+/** What an operational line represents. 'protein_carrier' is never a meal. */
+export type AnchorKind = "meal" | "kitchen_extra" | "side" | "swallow" | "protein_carrier";
+
 export type PlannedProteinLine = {
   componentId: string;
   proteinType: string;
@@ -70,8 +92,20 @@ export type PlannedOrderLine = {
   /** Stable deterministic key within the plan. */
   ref: string;
   directOrderItemId: string;
+  anchorKind: AnchorKind;
   menuItemId: string | null;
-  mealNameRaw: string;
+  /**
+   * Operational meal name. NULL for a protein-carrier line: it must be persisted
+   * as an empty meal name (order_line.meal_name_raw = '') so the kitchen meal
+   * accumulator skips it (no false meal count) while order_protein_lines still
+   * count the protein.
+   */
+  mealNameRaw: string | null;
+  /**
+   * Note to persist on order_line.line_notes. "Standalone Protein" for a
+   * protein-carrier line; null otherwise.
+   */
+  lineNote: string | null;
   sideName: string | null;
   swallowName: string | null;
   /** order_line.quantity for the operational row. */
@@ -95,7 +129,7 @@ export type ComponentLink = {
   componentId: string;
   target: "order_line" | "protein_line" | "addon_summary" | "unlinked";
   orderLineRef: string | null;
-  linkRole: "anchor" | "side" | "swallow" | "protein" | null;
+  linkRole: "anchor" | "side" | "swallow" | "protein" | "protein_carrier" | null;
 };
 
 export type ExplosionPlan = {
@@ -135,79 +169,107 @@ export function planExplosion(input: ExplosionInput): ExplosionPlan {
 
     const itemLines: PlannedOrderLine[] = [];
 
-    const newLine = (
-      c: ExplosionInputComponent,
-      role: "anchor",
-      lineQuantity: number,
-    ): PlannedOrderLine => {
-      const line: PlannedOrderLine = {
-        ref: `${item.id}#L${orderLines.length + itemLines.length}`,
-        directOrderItemId: item.id,
-        menuItemId: c.menu_item_id,
-        mealNameRaw: c.name_snapshot,
-        sideName: null,
-        swallowName: null,
-        quantity: lineQuantity,
-        proteinLines: [],
-        componentIds: [c.id],
-      };
+    const pushLine = (line: PlannedOrderLine) => {
+      // ref must be unique across the whole plan and stable per run.
+      line.ref = `${item.id}#L${orderLines.length + itemLines.length}`;
       itemLines.push(line);
-      componentLinks.push({ componentId: c.id, target: "order_line", orderLineRef: line.ref, linkRole: role });
       return line;
     };
 
-    // 1. Anchor lines: main/soup first, then any other kitchen-treated components.
-    for (const a of [...anchors, ...otherKitchen]) {
-      newLine(a, "anchor", q * a.quantity);
+    const anchorLine = (
+      c: ExplosionInputComponent,
+      kind: Exclude<AnchorKind, "protein_carrier">,
+    ): PlannedOrderLine => {
+      const line = pushLine({
+        ref: "",
+        directOrderItemId: item.id,
+        anchorKind: kind,
+        menuItemId: c.menu_item_id,
+        mealNameRaw: c.name_snapshot,
+        lineNote: null,
+        sideName: null,
+        swallowName: null,
+        quantity: q * c.quantity,
+        proteinLines: [],
+        componentIds: [c.id],
+      });
+      componentLinks.push({ componentId: c.id, target: "order_line", orderLineRef: line.ref, linkRole: "anchor" });
+      return line;
+    };
+
+    // 1. Kitchen anchors: main/soup, then any other kitchen-treated component
+    //    (e.g. an extra explicitly configured for production).
+    for (const a of anchors) anchorLine(a, "meal");
+    for (const a of otherKitchen) anchorLine(a, "kitchen_extra");
+
+    const firstMealLine = () => itemLines.find((l) => l.anchorKind === "meal");
+
+    // 2. Sides: hold ONE single-portion side on a meal line; the rest (and all
+    //    standalone/multi-portion sides) get their own production-counted lines.
+    let sideHeld = false;
+    for (const s of sides) {
+      const meal = firstMealLine();
+      if (!sideHeld && meal && meal.sideName === null && s.quantity === 1) {
+        meal.sideName = s.name_snapshot;
+        meal.componentIds.push(s.id);
+        componentLinks.push({ componentId: s.id, target: "order_line", orderLineRef: meal.ref, linkRole: "side" });
+        sideHeld = true;
+      } else {
+        anchorLine(s, "side");
+      }
     }
 
-    // 2. Sides: hold one single-portion side on the first line, else own line.
-    sides.forEach((s, idx) => {
-      const primary = itemLines[0];
-      if (idx === 0 && primary && primary.sideName === null && s.quantity === 1) {
-        primary.sideName = s.name_snapshot;
-        primary.componentIds.push(s.id);
-        componentLinks.push({ componentId: s.id, target: "order_line", orderLineRef: primary.ref, linkRole: "side" });
+    // 3. Swallows: hold ONE single-portion swallow on a meal/soup line; the rest
+    //    (and all standalone/multi-portion swallows) get their own lines.
+    let swallowHeld = false;
+    for (const s of swallows) {
+      const meal = firstMealLine();
+      if (!swallowHeld && meal && meal.swallowName === null && s.quantity === 1) {
+        meal.swallowName = s.name_snapshot;
+        meal.componentIds.push(s.id);
+        componentLinks.push({ componentId: s.id, target: "order_line", orderLineRef: meal.ref, linkRole: "swallow" });
+        swallowHeld = true;
       } else {
-        newLine(s, "anchor", q * s.quantity);
+        anchorLine(s, "swallow");
       }
-    });
+    }
 
-    // 3. Swallows: hold one single-portion swallow on the first line, else own line.
-    swallows.forEach((s, idx) => {
-      const primary = itemLines[0];
-      if (idx === 0 && primary && primary.swallowName === null && s.quantity === 1) {
-        primary.swallowName = s.name_snapshot;
-        primary.componentIds.push(s.id);
-        componentLinks.push({ componentId: s.id, target: "order_line", orderLineRef: primary.ref, linkRole: "swallow" });
-      } else {
-        newLine(s, "anchor", q * s.quantity);
-      }
-    });
-
-    // 4. Proteins → order_protein_lines on the first line of the item.
+    // 4. Proteins → order_protein_lines. A protein may attach to a main/soup line
+    //    ONLY when that line's quantity equals the item quantity, i.e. the meal's
+    //    per-item quantity is 1 so the kitchen multiplies protein × line quantity
+    //    to the exact total. Proteins NEVER attach to side, swallow, other-kitchen
+    //    or add-on lines. Otherwise (protein-only, protein+side, protein+swallow,
+    //    or a quantity mismatch such as a 2-portion main) a dedicated
+    //    protein-carrier line (quantity = item quantity) holds them exactly.
     if (proteins.length > 0) {
-      const primary = itemLines[0];
-      if (!primary) {
-        warnings.push(
-          `Item ${item.id} has protein components but no meal line to attach them to; proteins left unlinked.`,
-        );
-        for (const p of proteins) {
-          componentLinks.push({ componentId: p.id, target: "unlinked", orderLineRef: null, linkRole: null });
-        }
-      } else {
-        for (const p of proteins) {
-          primary.proteinLines.push({
-            componentId: p.id,
-            proteinType: p.name_snapshot,
-            quantityPerMeal: p.quantity,
-            cut: p.cut ?? null,
-            size: p.size ?? null,
-            subtype: p.subtype ?? null,
-          });
-          primary.componentIds.push(p.id);
-          componentLinks.push({ componentId: p.id, target: "protein_line", orderLineRef: primary.ref, linkRole: "protein" });
-        }
+      const mealHost = itemLines.find((l) => l.anchorKind === "meal" && l.quantity === q);
+      const host =
+        mealHost ??
+        pushLine({
+          ref: "",
+          directOrderItemId: item.id,
+          anchorKind: "protein_carrier",
+          menuItemId: null,
+          mealNameRaw: null, // persisted as order_line.meal_name_raw = ''
+          lineNote: STANDALONE_PROTEIN_LABEL,
+          sideName: null,
+          swallowName: null,
+          quantity: q,
+          proteinLines: [],
+          componentIds: [],
+        });
+      const role = host.anchorKind === "protein_carrier" ? "protein_carrier" : "protein";
+      for (const p of proteins) {
+        host.proteinLines.push({
+          componentId: p.id,
+          proteinType: p.name_snapshot,
+          quantityPerMeal: p.quantity,
+          cut: p.cut ?? null,
+          size: p.size ?? null,
+          subtype: p.subtype ?? null,
+        });
+        host.componentIds.push(p.id);
+        componentLinks.push({ componentId: p.id, target: "protein_line", orderLineRef: host.ref, linkRole: role });
       }
     }
 
@@ -265,9 +327,10 @@ export type PlanSummary = {
 };
 
 /**
- * Summarise a plan the way the kitchen engine would: meal name, held side, and
- * held swallow each count × the line quantity; protein pieces = per-meal quantity
- * × line quantity; add-ons are counted separately.
+ * Summarise a plan the way the kitchen engine would: a line's meal name, held
+ * side, and held swallow each count × the line quantity; protein pieces =
+ * per-meal quantity × line quantity; add-ons are counted separately. Lines with
+ * no meal name (protein carriers) never contribute a meal count.
  */
 export function summarisePlan(plan: ExplosionPlan): PlanSummary {
   const mealCounts: Record<string, number> = {};
@@ -279,7 +342,7 @@ export function summarisePlan(plan: ExplosionPlan): PlanSummary {
   };
 
   for (const line of plan.orderLines) {
-    bump(mealCounts, line.mealNameRaw, line.quantity);
+    if (line.mealNameRaw) bump(mealCounts, line.mealNameRaw, line.quantity);
     if (line.sideName) bump(mealCounts, line.sideName, line.quantity);
     if (line.swallowName) bump(mealCounts, line.swallowName, line.quantity);
     for (const p of line.proteinLines) {
