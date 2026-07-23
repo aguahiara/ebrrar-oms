@@ -168,9 +168,10 @@ create table if not exists retail_price_lists (
     check (status in ('draft', 'active', 'superseded'))
 );
 
--- Only one active default list at a time.
+-- Only one active default list at a time (all matching rows share is_default =
+-- true, so a unique index over the filtered set permits exactly one).
 create unique index if not exists idx_retail_price_lists_one_active_default
-  on retail_price_lists ((true)) where is_default and status = 'active';
+  on retail_price_lists (is_default) where is_default and status = 'active';
 create index if not exists idx_retail_price_lists_status on retail_price_lists (status);
 create index if not exists idx_retail_price_lists_menu_version
   on retail_price_lists (applicable_menu_version_id);

@@ -16,13 +16,16 @@ where not exists (
   select 1 from customer where display_name = 'Direct Customers'
 );
 
--- ─── 2. Active portion profile for Direct Customers ──────────────────────────
--- Operational defaults (portion sizes, NOT prices). Ops should review the
--- quantities; without an Active profile the kitchen calculation flags direct
--- orders as "no active portion profile" and excludes them.
+-- ─── 2. DRAFT portion profile for Direct Customers ───────────────────────────
+-- Seeded as DRAFT, never Active: the quantities below are unreviewed
+-- placeholders and must not silently drive production. An authorised operator
+-- reviews and activates this profile (Portion Profiles UI) before direct orders
+-- are produced. Until then the kitchen calculation correctly flags direct orders
+-- as "no active portion profile" and excludes them — the safe default.
 insert into portion_profiles (customer_id, name, status, effective_from, default_overage_percentage, notes)
-select c.id, 'Direct Customers Default', 'Active', date '2026-01-01', 0,
-       'Auto-seeded default portion profile for Direct Customer Ordering. Review quantities.'
+select c.id, 'Direct Customers Default', 'Draft', date '2026-01-01', 0,
+       'Auto-seeded DRAFT portion profile for Direct Customer Ordering. '
+       'Quantities are unreviewed placeholders — review and activate before production.'
 from customer c
 where c.display_name = 'Direct Customers'
   and not exists (

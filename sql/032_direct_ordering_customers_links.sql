@@ -89,9 +89,17 @@ create table if not exists direct_order_reference_counters (
 -- counter row for the day, so the sequence is gap-free per day and collision-free
 -- across concurrent transactions. NNNN is zero-padded to 4 digits and grows
 -- beyond 4 characters only if a single day ever exceeds 9999 orders.
+--
+-- Security: SECURITY DEFINER with a fixed search_path (runs as owner so it can
+-- write the RLS-protected counter table — same pattern as migration 011's RPCs).
+-- EXECUTE is revoked from PUBLIC and granted only to service_role, so the public
+-- anon key cannot call it — references are minted solely by the server-side
+-- service client.
 create or replace function public.next_direct_order_reference(p_service_day date)
 returns text
 language plpgsql
+security definer
+set search_path = pg_catalog, public
 as $$
 declare
   v_seq integer;
@@ -110,6 +118,10 @@ $$;
 comment on function public.next_direct_order_reference(date) is
   'Returns the next DCO-YYYYMMDD-NNNN reference for a service day. '
   'Transaction-safe via a per-day counter row upsert — never use an '
-  'application-side row count.';
+  'application-side row count. SECURITY DEFINER; EXECUTE limited to service_role.';
+
+-- Lock down execution to the server-side service role only.
+revoke all on function public.next_direct_order_reference(date) from public;
+grant execute on function public.next_direct_order_reference(date) to service_role;
 
 -- RLS is applied in migration 036.
