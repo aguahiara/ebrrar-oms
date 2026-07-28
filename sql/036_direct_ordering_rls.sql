@@ -56,5 +56,15 @@ begin
           with check (auth.role() = 'service_role');
       $f$, t);
     end if;
+
+    -- Explicit table privileges for the server-side service role. Migrations run
+    -- as the `postgres` role; the table default-privileges that auto-grant the
+    -- API roles are configured only for `supabase_admin` on some (esp. local)
+    -- stacks, so `service_role` would otherwise have no DML here. We grant it
+    -- explicitly so the module behaves identically on local and hosted stacks.
+    -- anon and authenticated are deliberately granted NOTHING — they are denied
+    -- by both the absence of privileges and the service-role-only policy above,
+    -- and reach curated data only through the future server-only API.
+    execute format('grant select, insert, update, delete on public.%I to service_role;', t);
   end loop;
 end $$;
