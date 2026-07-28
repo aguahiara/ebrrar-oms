@@ -41,6 +41,20 @@ export type NavItem = {
   children?: NavItem[];
 };
 
+// Direct Customer Ordering internal administration group (Phase 1 / Activity 5).
+// Shared by the two Ebrrar-internal admin roles. Not a "Dashboard".
+const DIRECT_ORDERING_NAV: NavItem = {
+  label: "Direct Customer Ordering",
+  href: "#",
+  children: [
+    { label: "Retail Pricing", href: "/direct-ordering/retail-pricing" },
+    { label: "Menu Components", href: "/direct-ordering/menu-components" },
+    { label: "Standard Combos", href: "/direct-ordering/combos" },
+    { label: "Delivery Zones", href: "/direct-ordering/delivery-zones" },
+    { label: "Ordering Links", href: "/direct-ordering/ordering-links" },
+  ],
+};
+
 export const ROLE_NAV: Record<UserRole, NavItem[]> = {
   ebrrar_super_admin: [
     { label: "Dashboard", href: "/admin/dashboard" },
@@ -68,6 +82,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
         { label: "Exception Report", href: "/production-quantities/assumptions" },
       ],
     },
+    DIRECT_ORDERING_NAV,
     { label: "Reports", href: "/management/dashboard" },
     { label: "Users & Roles", href: "/super-admin/users" },
     { label: "Audit Trail", href: "/super-admin/audit" },
@@ -101,6 +116,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
         { label: "Exception Report", href: "/production-quantities/assumptions" },
       ],
     },
+    DIRECT_ORDERING_NAV,
     { label: "Reports", href: "/management/dashboard" },
   ],
 
@@ -156,6 +172,8 @@ export const ROLE_ALLOWED_PREFIXES: Record<UserRole, string[]> = {
     "/assignments",
     "/customer-menu",
     "/management/dashboard",
+    "/direct-ordering",
+    "/api/direct-ordering",
     "/api/",
   ],
   kitchen_operations: [

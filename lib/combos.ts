@@ -317,6 +317,97 @@ export function validateExplosionPlan(input: ExplosionInput, plan: ExplosionPlan
   return { ok: duplicates.length === 0 && missing.length === 0, duplicates, missing };
 }
 
+// ─── Combo operational-treatment preview (read-only, no persistence) ──────────
+// Uses the same planExplosion logic to show admins how each combo component will
+// LATER be treated operationally, without persisting any order_batch/order_line.
+
+export type ComboComponentPreviewInput = {
+  id: string;
+  component_type: ComponentType;
+  operational_treatment: OperationalTreatment;
+  name_snapshot: string;
+  quantity: number;
+};
+
+export type ComboComponentTreatment =
+  | "anchor_kitchen_line"
+  | "protein_attachment"
+  | "protein_carrier"
+  | "side"
+  | "swallow"
+  | "structured_addon"
+  | "other_kitchen_line";
+
+export type ComboTreatmentRow = {
+  componentId: string;
+  name: string;
+  componentType: ComponentType;
+  quantity: number;
+  treatment: ComboComponentTreatment;
+};
+
+/**
+ * Predict each combo component's future operational treatment for a single
+ * combo unit. Read-only — writes nothing.
+ */
+export function previewComboOperationalTreatment(
+  components: ComboComponentPreviewInput[],
+): ComboTreatmentRow[] {
+  const input: ExplosionInput = {
+    directOrderId: "preview",
+    items: [
+      {
+        id: "combo",
+        item_type: "combo",
+        quantity: 1,
+        components: components.map((c) => ({
+          id: c.id,
+          component_type: c.component_type,
+          operational_treatment: c.operational_treatment,
+          name_snapshot: c.name_snapshot,
+          menu_item_id: null,
+          menu_component_id: null,
+          quantity: c.quantity,
+        })),
+      },
+    ],
+  };
+
+  const plan = planExplosion(input);
+  const lineByRef = new Map(plan.orderLines.map((l) => [l.ref, l]));
+  const linkByComponent = new Map(plan.componentLinks.map((l) => [l.componentId, l]));
+
+  return components.map((c) => {
+    const link = linkByComponent.get(c.id);
+    let treatment: ComboComponentTreatment = "other_kitchen_line";
+    if (link) {
+      if (link.target === "addon_summary") {
+        treatment = "structured_addon";
+      } else if (link.target === "protein_line") {
+        const host = link.orderLineRef ? lineByRef.get(link.orderLineRef) : undefined;
+        treatment = host?.anchorKind === "protein_carrier" ? "protein_carrier" : "protein_attachment";
+      } else if (link.target === "order_line") {
+        if (link.linkRole === "side") treatment = "side";
+        else if (link.linkRole === "swallow") treatment = "swallow";
+        else {
+          const line = link.orderLineRef ? lineByRef.get(link.orderLineRef) : undefined;
+          if (line?.anchorKind === "meal") treatment = "anchor_kitchen_line";
+          else if (line?.anchorKind === "side") treatment = "side";
+          else if (line?.anchorKind === "swallow") treatment = "swallow";
+          else treatment = "other_kitchen_line";
+        }
+      }
+    }
+    return {
+      componentId: c.id,
+      name: c.name_snapshot,
+      componentType: c.component_type,
+      quantity: c.quantity,
+      treatment,
+    };
+  });
+}
+
 export type PlanSummary = {
   /** Meal/side/swallow production counts by name (effective, × line quantities). */
   mealCounts: Record<string, number>;

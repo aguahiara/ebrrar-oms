@@ -197,8 +197,20 @@ export type DirectOrderLink = {
   daily_order_limit: number | null;
   total_order_limit: number | null;
   orders_count: number;
+  /** Retail price list the link prices against (migration 039). */
+  retail_price_list_id: string | null;
+  /** Ordering cutoff timestamp (migration 039). */
+  ordering_cutoff: string | null;
   created_at: string;
   updated_at: string | null;
+};
+
+/** Link ↔ delivery-zone association (migration 039). */
+export type DirectOrderLinkZone = {
+  id: string;
+  direct_order_link_id: string;
+  delivery_zone_id: string;
+  created_at: string;
 };
 
 // ─── Order row types (migration 033) ──────────────────────────────────────────
