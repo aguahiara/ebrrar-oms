@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertSingleActiveDefault,
   validateComboComponentCategory,
+  validateComboComponentStructuredRef,
   validateComboHasComponents,
   validateCutoff,
   validateEffectiveDateRange,
@@ -12,6 +13,7 @@ import {
   validateOperationalTreatment,
   validatePositivePrice,
   validatePositiveQuantity,
+  validateRetailPriceableRef,
 } from "../direct-config-validation";
 
 describe("names & categories", () => {
@@ -110,5 +112,29 @@ describe("combo component rules", () => {
       { component_type: "side" as const, menu_component_id: "salad" },
     ];
     expect(validateNoDuplicateComboComponents(distinct).ok).toBe(true);
+  });
+
+  it("requires a structured menu_item for main and soup, but not for other categories", () => {
+    // Main/soup MUST reference a menu_item (no free-typed name).
+    expect(validateComboComponentStructuredRef({ component_type: "main" }).ok).toBe(false);
+    expect(validateComboComponentStructuredRef({ component_type: "soup" }).ok).toBe(false);
+    expect(validateComboComponentStructuredRef({ component_type: "main", menu_item_id: "mi1" }).ok).toBe(true);
+    expect(validateComboComponentStructuredRef({ component_type: "soup", menu_item_id: "mi2" }).ok).toBe(true);
+    // Protein/side/swallow/drink-only combos stay valid without a menu_item.
+    for (const t of ["protein", "side", "swallow", "drink", "extra"] as const) {
+      expect(validateComboComponentStructuredRef({ component_type: t }).ok).toBe(true);
+    }
+  });
+});
+
+describe("retail priceable reference", () => {
+  it("requires the reference matching the priceable type", () => {
+    expect(validateRetailPriceableRef({ priceable_type: "menu_item", menu_item_id: "mi1" }).ok).toBe(true);
+    expect(validateRetailPriceableRef({ priceable_type: "menu_item" }).ok).toBe(false);
+    expect(validateRetailPriceableRef({ priceable_type: "menu_component", menu_component_id: "mc1" }).ok).toBe(true);
+    expect(validateRetailPriceableRef({ priceable_type: "menu_component" }).ok).toBe(false);
+    expect(validateRetailPriceableRef({ priceable_type: "protein", protein_name: "Chicken" }).ok).toBe(true);
+    expect(validateRetailPriceableRef({ priceable_type: "protein" }).ok).toBe(false);
+    expect(validateRetailPriceableRef({ priceable_type: "swallow", swallow_name: "Eba" }).ok).toBe(true);
   });
 });

@@ -5,6 +5,7 @@
 
 import "server-only";
 import { createSupabaseServiceClient } from "@/lib/supabase-server";
+import { assertMenuItemPublishedGlobal } from "@/lib/menu-catalog";
 import type { RetailPrice, RetailPriceList, SourceKind } from "@/lib/direct-order-types";
 import {
   assertSingleActiveDefault,
@@ -12,6 +13,7 @@ import {
   validateEffectiveDateRange,
   validateName,
   validatePositivePrice,
+  validateRetailPriceableRef,
   type ValidationResult,
 } from "@/lib/direct-config-validation";
 
@@ -142,27 +144,6 @@ export type AddRetailPriceInput = {
   is_available_for_direct?: boolean;
 };
 
-function validatePriceableRef(input: AddRetailPriceInput): ValidationResult {
-  switch (input.priceable_type) {
-    case "menu_item":
-      return input.menu_item_id ? { ok: true } : { ok: false, error: "A menu item is required." };
-    case "menu_component":
-      return input.menu_component_id
-        ? { ok: true }
-        : { ok: false, error: "A menu component is required." };
-    case "protein":
-      return input.protein_name?.trim()
-        ? { ok: true }
-        : { ok: false, error: "A protein name is required." };
-    case "swallow":
-      return input.swallow_name?.trim()
-        ? { ok: true }
-        : { ok: false, error: "A swallow name is required." };
-    default:
-      return { ok: false, error: "Invalid priceable type." };
-  }
-}
-
 export async function fetchRetailPrices(listId: string): Promise<RetailPrice[]> {
   const supabase = createSupabaseServiceClient();
   const { data, error } = await supabase
@@ -175,7 +156,14 @@ export async function fetchRetailPrices(listId: string): Promise<RetailPrice[]> 
 }
 
 export async function addRetailPrice(input: AddRetailPriceInput): Promise<RetailPrice> {
-  ensure(firstFailure(validatePositivePrice(input.unit_price), validatePriceableRef(input)));
+  ensure(firstFailure(validatePositivePrice(input.unit_price), validateRetailPriceableRef(input)));
+
+  // A menu-item price may only reference an exact published GLOBAL menu item.
+  if (input.priceable_type === "menu_item" && input.menu_item_id) {
+    const check = await assertMenuItemPublishedGlobal(input.menu_item_id);
+    if (!check.ok) throw new Error(check.error ?? "Invalid menu item.");
+  }
+
   const supabase = createSupabaseServiceClient();
   const { data, error } = await supabase
     .from("retail_prices")

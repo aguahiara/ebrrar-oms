@@ -1,7 +1,7 @@
 // Pure configuration-readiness evaluation for a public ordering link.
-// The server gathers the facts (menu/pricing/component/zone/profile state) and
-// this function turns them into a readiness summary. It decides whether a link
-// may be ACTIVATED (no hard failures) and whether the configuration may be
+// The server gathers the facts (menu/pricing/component/combo/zone/profile state)
+// and this function turns them into a readiness summary. It decides whether a
+// link may be ACTIVATED (no hard failures) and whether the configuration may be
 // claimed PRODUCTION-READY (stricter: portion profile Active, no warnings).
 //
 // A Draft portion profile does NOT block activation but produces a prominent
@@ -14,21 +14,39 @@ export type ReadinessInput = {
   menuResolvesForAllDates: boolean;
   /** Selected dates with no exact-week published global menu (no fallback). */
   datesWithoutMenu: string[];
-  /** An active default retail price list is available. */
-  activeDefaultPriceListExists: boolean;
-  /** Every selected orderable item has a valid retail price. */
-  allSelectedItemsPriced: boolean;
-  unpricedItems: string[];
-  /** Every combo component referenced by the link is active. */
+
+  /** A retail price list is resolvable for the link (its own, or the default). */
+  priceListPresent: boolean;
+  /** That price list is active AND not past its effective_to. */
+  priceListActiveAndCurrent: boolean;
+
+  /** Every main/soup menu item in the link's dates has an active retail price. */
+  allMainSoupItemsPriced: boolean;
+  unpricedMenuItems: string[];
+
+  /** Every active standalone component has an active retail price. */
+  allStandaloneComponentsPriced: boolean;
+  unpricedComponents: string[];
+
+  /** Every active combo has a valid price. */
+  allCombosPriced: boolean;
+  unpricedCombos: string[];
+
+  /** Every combo component referenced by an active combo is active. */
   allComboComponentsActive: boolean;
   inactiveComboComponents: string[];
-  /** Delivery-zone configuration is valid (e.g. delivery enabled ⇒ ≥1 active zone). */
+
+  /** Every structured combo menu_item is available for the link's dates (WARN). */
+  comboItemsAvailableForDates: boolean;
+  comboItemsOutOfRange: string[];
+
+  /** Delivery-zone configuration is valid (delivery ⇒ all associated zones active). */
   deliveryConfigValid: boolean;
   /** Ordering cutoff is a valid timestamp (or intentionally unset). */
   cutoffValid: boolean;
   /** Direct Customers portion profile status. */
   portionProfileStatus: PortionProfileStatus;
-  /** Production-counted components lacking a meal-category mapping. */
+  /** Production-counted components lacking a meal-category mapping (WARN). */
   unmappedComponents: string[];
 };
 
@@ -54,60 +72,31 @@ export type ReadinessSummary = {
 
 export function evaluateOrderingLinkReadiness(input: ReadinessInput): ReadinessSummary {
   const checks: ReadinessCheck[] = [];
+  const fail = (key: string, label: string, ok: boolean, detail?: string) =>
+    checks.push({ key, label, status: ok ? "pass" : "fail", detail: ok ? undefined : detail });
+  const warn = (key: string, label: string, ok: boolean, detail?: string) =>
+    checks.push({ key, label, status: ok ? "pass" : "warn", detail: ok ? undefined : detail });
 
-  // 1. Published global menu for the selected dates (no unrelated-week fallback).
-  checks.push({
-    key: "menu",
-    label: "Published global menu exists for the selected dates",
-    status: input.menuResolvesForAllDates ? "pass" : "fail",
-    detail: input.menuResolvesForAllDates
-      ? undefined
-      : `No published global menu for: ${input.datesWithoutMenu.join(", ") || "selected dates"}.`,
-  });
+  // ── Hard requirements (block activation) ──
+  fail("menu", "Published global menu exists for the selected dates", input.menuResolvesForAllDates,
+    `No published global menu for: ${input.datesWithoutMenu.join(", ") || "selected dates"}.`);
+  fail("price_list_present", "A retail price list is configured", input.priceListPresent);
+  fail("price_list_current", "The retail price list is active and not expired", input.priceListActiveAndCurrent);
+  fail("main_soup_priced", "Every main meal / soup has an active retail price", input.allMainSoupItemsPriced,
+    `Unpriced: ${input.unpricedMenuItems.join(", ")}.`);
+  fail("components_priced", "Every standalone component has an active retail price", input.allStandaloneComponentsPriced,
+    `Unpriced: ${input.unpricedComponents.join(", ")}.`);
+  fail("combos_priced", "Every active combo has a valid price", input.allCombosPriced,
+    `Unpriced combos: ${input.unpricedCombos.join(", ")}.`);
+  fail("combo_components_active", "Selected combo components are active", input.allComboComponentsActive,
+    `Inactive: ${input.inactiveComboComponents.join(", ")}.`);
+  fail("delivery", "Delivery-zone configuration is valid", input.deliveryConfigValid);
+  fail("cutoff", "Ordering cutoff is valid", input.cutoffValid);
 
-  // 2. Active/default retail price list.
-  checks.push({
-    key: "price_list",
-    label: "Active default retail price list available",
-    status: input.activeDefaultPriceListExists ? "pass" : "fail",
-  });
+  // ── Warnings (do not block activation; block production-ready) ──
+  warn("combo_item_dates", "Combo menu items are available for the service dates",
+    input.comboItemsAvailableForDates, `Out of range: ${input.comboItemsOutOfRange.join(", ")}.`);
 
-  // 3. Selected items have valid retail prices.
-  checks.push({
-    key: "item_prices",
-    label: "Selected items have valid retail prices",
-    status: input.allSelectedItemsPriced ? "pass" : "fail",
-    detail: input.allSelectedItemsPriced
-      ? undefined
-      : `Unpriced: ${input.unpricedItems.join(", ")}.`,
-  });
-
-  // 4. Combo components active.
-  checks.push({
-    key: "combo_components",
-    label: "Selected combo components are active",
-    status: input.allComboComponentsActive ? "pass" : "fail",
-    detail: input.allComboComponentsActive
-      ? undefined
-      : `Inactive: ${input.inactiveComboComponents.join(", ")}.`,
-  });
-
-  // 5. Delivery-zone configuration valid.
-  checks.push({
-    key: "delivery",
-    label: "Delivery-zone configuration is valid",
-    status: input.deliveryConfigValid ? "pass" : "fail",
-  });
-
-  // 6. Cutoff valid.
-  checks.push({
-    key: "cutoff",
-    label: "Ordering cutoff is valid",
-    status: input.cutoffValid ? "pass" : "fail",
-  });
-
-  // 7. Direct Customers portion profile — Active pass; Draft/other WARN (not a
-  //    blocker, but not production-ready).
   const profileActive = input.portionProfileStatus === "Active";
   checks.push({
     key: "portion_profile",
@@ -118,20 +107,15 @@ export function evaluateOrderingLinkReadiness(input: ReadinessInput): ReadinessS
       : `Portion profile is ${input.portionProfileStatus}. Orders will not enter production counts until it is Active.`,
   });
 
-  // 8. Unmapped production-counted components — WARN.
   const hasUnmapped = input.unmappedComponents.length > 0;
-  checks.push({
-    key: "unmapped_components",
-    label: "All production-counted components are mapped to a meal category",
-    status: hasUnmapped ? "warn" : "pass",
-    detail: hasUnmapped ? `Unmapped: ${input.unmappedComponents.join(", ")}.` : undefined,
-  });
+  warn("unmapped_components", "All production-counted components are mapped to a meal category",
+    !hasUnmapped, `Unmapped: ${input.unmappedComponents.join(", ")}.`);
 
   const failures = checks.filter((c) => c.status === "fail").map((c) => c.detail ?? c.label);
   const warnings = checks.filter((c) => c.status === "warn").map((c) => c.detail ?? c.label);
 
   const canActivate = failures.length === 0;
-  const productionReady = canActivate && profileActive && !hasUnmapped;
+  const productionReady = canActivate && profileActive && warnings.length === 0;
 
   return { checks, canActivate, productionReady, warnings, failures };
 }

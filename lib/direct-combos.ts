@@ -6,6 +6,7 @@
 
 import "server-only";
 import { createSupabaseServiceClient } from "@/lib/supabase-server";
+import { assertMenuItemPublishedGlobal } from "@/lib/menu-catalog";
 import type {
   ComponentType,
   DirectCombo,
@@ -15,6 +16,7 @@ import type {
 import {
   firstFailure,
   validateComboComponentCategory,
+  validateComboComponentStructuredRef,
   validateComboHasComponents,
   validateName,
   validateNoDuplicateComboComponents,
@@ -68,6 +70,8 @@ function validateComponents(components: ComboComponentInput[]) {
         validateOperationalTreatment(c.operational_treatment),
         validatePositiveQuantity(c.quantity),
         validateName(c.name_snapshot, "Component name"),
+        // Main/soup must be a structured menu_item reference (descriptive name only).
+        validateComboComponentStructuredRef(c),
       ),
     );
     if (c.is_extra && c.extra_price !== undefined) {
@@ -75,6 +79,25 @@ function validateComponents(components: ComboComponentInput[]) {
     }
   }
   ensure(validateNoDuplicateComboComponents(components));
+}
+
+/**
+ * Verify every structured menu_item referenced by a combo belongs to a published
+ * global menu. Inactive/unpublished items cannot be added to an active combo.
+ */
+async function validateStructuredMenuItems(
+  components: ComboComponentInput[],
+  comboIsActive: boolean,
+): Promise<void> {
+  if (!comboIsActive) return;
+  for (const c of components) {
+    if ((c.component_type === "main" || c.component_type === "soup") && c.menu_item_id) {
+      const check = await assertMenuItemPublishedGlobal(c.menu_item_id);
+      if (!check.ok) {
+        throw new Error(`"${c.name_snapshot}": ${check.error ?? "invalid menu item"}`);
+      }
+    }
+  }
 }
 
 export async function fetchDirectCombos(): Promise<DirectCombo[]> {
@@ -115,6 +138,7 @@ export async function createDirectCombo(
 ): Promise<string> {
   ensure(firstFailure(validateName(combo.name, "Combo name"), validateNonNegativeFee(combo.fixed_price, "Combo price")));
   validateComponents(components);
+  await validateStructuredMenuItems(components, (combo.status ?? "active") === "active");
 
   const supabase = createSupabaseServiceClient();
   const { data, error } = await supabase.rpc("create_direct_combo", {
@@ -191,6 +215,12 @@ export async function setDirectComboComponents(
 ): Promise<void> {
   validateComponents(components);
   const supabase = createSupabaseServiceClient();
+  const { data: combo } = await supabase
+    .from("direct_combos")
+    .select("status")
+    .eq("id", id)
+    .maybeSingle();
+  await validateStructuredMenuItems(components, (combo?.status ?? "active") === "active");
   const { error } = await supabase.rpc("replace_direct_combo_components", {
     p_combo_id: id,
     p_components: components.map((c, i) => ({ ...c, sort_order: c.sort_order ?? i })),

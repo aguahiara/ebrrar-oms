@@ -172,6 +172,43 @@ export function validateComboHasComponents(components: unknown[]): ValidationRes
   return OK;
 }
 
+/**
+ * Main meals and soups must be a STRUCTURED menu_item reference — never a
+ * free-typed name. Protein/side/swallow/drink/extra are unaffected, so protein-
+ * only, side-only, swallow-only and drink-only combos remain valid.
+ */
+export function validateComboComponentStructuredRef(c: {
+  component_type: ComponentType;
+  menu_item_id?: string | null;
+}): ValidationResult {
+  if ((c.component_type === "main" || c.component_type === "soup") && !c.menu_item_id) {
+    return fail("Main meals and soups must reference a published menu item.");
+  }
+  return OK;
+}
+
+/** A retail price must carry the reference that matches its priceable_type. */
+export function validateRetailPriceableRef(input: {
+  priceable_type: "menu_item" | "menu_component" | "protein" | "swallow";
+  menu_item_id?: string | null;
+  menu_component_id?: string | null;
+  protein_name?: string | null;
+  swallow_name?: string | null;
+}): ValidationResult {
+  switch (input.priceable_type) {
+    case "menu_item":
+      return input.menu_item_id ? OK : fail("A menu item is required.");
+    case "menu_component":
+      return input.menu_component_id ? OK : fail("A menu component is required.");
+    case "protein":
+      return input.protein_name?.trim() ? OK : fail("A protein name is required.");
+    case "swallow":
+      return input.swallow_name?.trim() ? OK : fail("A swallow name is required.");
+    default:
+      return fail("Invalid priceable type.");
+  }
+}
+
 /** Run a list of results; return the first failure, or ok. */
 export function firstFailure(...results: ValidationResult[]): ValidationResult {
   for (const r of results) if (!r.ok) return r;

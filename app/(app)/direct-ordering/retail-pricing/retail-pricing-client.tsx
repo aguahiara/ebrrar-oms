@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { MenuComponent, RetailPrice, RetailPriceList, SourceKind } from "@/lib/direct-order-types";
 import { apiJson, Banner, Card, inputClass, PageHeader, Pill, primaryBtn, subtleBtn } from "../_shared";
+import { MenuItemPicker, type PickedMenuItem } from "../_menu-item-picker";
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
@@ -25,6 +26,7 @@ export default function RetailPricingClient() {
   const [npType, setNpType] = useState<SourceKind>("menu_component");
   const [npComponent, setNpComponent] = useState("");
   const [npName, setNpName] = useState("");
+  const [npMenuItem, setNpMenuItem] = useState<PickedMenuItem | null>(null);
   const [npPrice, setNpPrice] = useState("");
 
   const [refreshKey, setRefreshKey] = useState(0);
@@ -94,10 +96,11 @@ export default function RetailPricingClient() {
         unit_price: Number(npPrice),
       };
       if (npType === "menu_component") body.menu_component_id = npComponent;
+      else if (npType === "menu_item") body.menu_item_id = npMenuItem?.id;
       else if (npType === "protein") body.protein_name = npName;
       else if (npType === "swallow") body.swallow_name = npName;
       await apiJson("/api/direct-ordering/retail-prices", { method: "POST", body: JSON.stringify(body) });
-      setNpPrice(""); setNpName(""); setNpComponent("");
+      setNpPrice(""); setNpName(""); setNpComponent(""); setNpMenuItem(null);
       setSuccess("Price added.");
       await loadPrices(selected);
     } catch (e) {
@@ -178,8 +181,9 @@ export default function RetailPricingClient() {
           ) : (
             <>
               <div className="mb-4 space-y-2 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 p-3">
-                <select className={inputClass} value={npType} onChange={(e) => setNpType(e.target.value as SourceKind)}>
+                <select className={inputClass} value={npType} onChange={(e) => { setNpType(e.target.value as SourceKind); setNpMenuItem(null); }}>
                   <option value="menu_component">Menu component (side/drink/extra)</option>
+                  <option value="menu_item">Menu item (main meal / soup)</option>
                   <option value="protein">Protein</option>
                   <option value="swallow">Swallow</option>
                 </select>
@@ -188,11 +192,13 @@ export default function RetailPricingClient() {
                     <option value="">Select a component…</option>
                     {components.map((c) => (<option key={c.id} value={c.id}>{c.component_type} · {c.name}</option>))}
                   </select>
+                ) : npType === "menu_item" ? (
+                  <MenuItemPicker selectedId={npMenuItem?.id ?? null} onSelect={setNpMenuItem} />
                 ) : (
                   <input className={inputClass} placeholder={`${npType} name`} value={npName} onChange={(e) => setNpName(e.target.value)} />
                 )}
                 <input type="number" min={0} step="0.01" className={inputClass} placeholder="Unit price (₦)" value={npPrice} onChange={(e) => setNpPrice(e.target.value)} />
-                <button className={primaryBtn} disabled={busy || !npPrice} onClick={addPrice}>Add price</button>
+                <button className={primaryBtn} disabled={busy || !npPrice || (npType === "menu_item" && !npMenuItem) || (npType === "menu_component" && !npComponent)} onClick={addPrice}>Add price</button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -200,7 +206,7 @@ export default function RetailPricingClient() {
                   <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                     {prices.map((p) => (
                       <tr key={p.id}>
-                        <td className="py-2 pr-3">{p.priceable_type === "menu_component" ? componentName(p.menu_component_id) : (p.protein_name ?? p.swallow_name ?? "—")}</td>
+                        <td className="py-2 pr-3">{p.priceable_type === "menu_component" ? componentName(p.menu_component_id) : p.priceable_type === "menu_item" ? "(menu item)" : (p.protein_name ?? p.swallow_name ?? "—")}</td>
                         <td className="py-2 pr-3 text-zinc-500">{p.priceable_type}</td>
                         <td className="py-2 pr-3">₦{Number(p.unit_price).toFixed(2)}</td>
                         <td className="py-2 pr-3"><Pill tone={p.is_available_for_direct ? "green" : "zinc"}>{p.is_available_for_direct ? "yes" : "no"}</Pill></td>

@@ -24,6 +24,20 @@ export async function guardPermission(
   return { ok: true, session };
 }
 
+/** Guard by ANY of several permissions (e.g. shared reference data). */
+export async function guardAnyPermission(
+  permissions: Permission[],
+): Promise<{ ok: true; session: AppSession } | { ok: false; response: NextResponse }> {
+  const session = await getAppSession();
+  if (!session) {
+    return { ok: false, response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  }
+  if (!permissions.some((p) => hasPermission(session.selectedRole.role, p))) {
+    return { ok: false, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+  }
+  return { ok: true, session };
+}
+
 /** Turn a thrown error into a user-friendly JSON error response. */
 export function jsonError(err: unknown, fallback = "Request failed", status = 400): NextResponse {
   const message = err instanceof Error ? err.message : fallback;

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ComponentType, DirectCombo, MenuComponent, OperationalTreatment } from "@/lib/direct-order-types";
 import { previewComboOperationalTreatment, type ComboComponentTreatment } from "@/lib/combos";
 import { apiJson, Banner, Card, inputClass, PageHeader, Pill, primaryBtn, subtleBtn } from "../_shared";
+import { MenuItemPicker } from "../_menu-item-picker";
 
 const COMPONENT_TYPES: ComponentType[] = ["main", "soup", "protein", "side", "swallow", "drink", "extra"];
 const TREATMENTS: OperationalTreatment[] = ["kitchen_line", "protein_line", "addon_summary"];
@@ -26,6 +27,7 @@ type BuilderComponent = {
   component_type: ComponentType;
   name_snapshot: string;
   menu_component_id: string | null;
+  menu_item_id: string | null;
   quantity: number;
   operational_treatment: OperationalTreatment;
   is_extra: boolean;
@@ -37,6 +39,7 @@ const blankComponent = (): BuilderComponent => ({
   component_type: "main",
   name_snapshot: "",
   menu_component_id: null,
+  menu_item_id: null,
   quantity: 1,
   operational_treatment: "kitchen_line",
   is_extra: false,
@@ -107,12 +110,12 @@ export default function CombosClient() {
   async function loadForEdit(id: string) {
     setBusy(true); setError(null);
     try {
-      const { combo, components: comps } = await apiJson<{ combo: DirectCombo; components: Array<{ component_type: ComponentType; name_snapshot: string; menu_component_id: string | null; quantity: number; operational_treatment: OperationalTreatment; is_extra: boolean; extra_price: number }> }>(`/api/direct-ordering/combos/${id}`);
+      const { combo, components: comps } = await apiJson<{ combo: DirectCombo; components: Array<{ component_type: ComponentType; name_snapshot: string; menu_component_id: string | null; menu_item_id: string | null; quantity: number; operational_treatment: OperationalTreatment; is_extra: boolean; extra_price: number }> }>(`/api/direct-ordering/combos/${id}`);
       setEditingId(id);
       setName(combo.name);
       setDescription(combo.description ?? "");
       setPrice(String(combo.fixed_price));
-      setRows(comps.map((c) => ({ _key: crypto.randomUUID(), component_type: c.component_type, name_snapshot: c.name_snapshot, menu_component_id: c.menu_component_id, quantity: Number(c.quantity), operational_treatment: c.operational_treatment, is_extra: c.is_extra, extra_price: Number(c.extra_price) })));
+      setRows(comps.map((c) => ({ _key: crypto.randomUUID(), component_type: c.component_type, name_snapshot: c.name_snapshot, menu_component_id: c.menu_component_id, menu_item_id: c.menu_item_id, quantity: Number(c.quantity), operational_treatment: c.operational_treatment, is_extra: c.is_extra, extra_price: Number(c.extra_price) })));
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load combo.");
@@ -124,6 +127,7 @@ export default function CombosClient() {
       component_type: r.component_type,
       name_snapshot: r.name_snapshot,
       menu_component_id: r.menu_component_id,
+      menu_item_id: r.menu_item_id,
       quantity: Number(r.quantity) || 1,
       operational_treatment: r.operational_treatment,
       is_extra: r.is_extra,
@@ -135,6 +139,10 @@ export default function CombosClient() {
   async function save() {
     setError(null); setSuccess(null);
     if (rows.length === 0) { setError("A combo must contain at least one component."); return; }
+    if (rows.some((r) => (r.component_type === "main" || r.component_type === "soup") && !r.menu_item_id)) {
+      setError("Main meals and soups must reference a published menu item.");
+      return;
+    }
     if (rows.some((r) => !r.name_snapshot.trim())) { setError("Every component needs a name."); return; }
     setBusy(true);
     try {
@@ -191,22 +199,34 @@ export default function CombosClient() {
               <select className={`${inputClass} sm:col-span-2`} value={r.component_type} onChange={(e) => setType(r._key, e.target.value as ComponentType)}>
                 {COMPONENT_TYPES.map((t) => (<option key={t} value={t}>{t}</option>))}
               </select>
-              {(r.component_type === "side" || r.component_type === "drink" || r.component_type === "extra") ? (
-                <select
-                  className={`${inputClass} sm:col-span-3`}
-                  value={r.menu_component_id ?? ""}
-                  onChange={(e) => {
-                    const comp = components.find((c) => c.id === e.target.value);
-                    updateRow(r._key, { menu_component_id: e.target.value || null, name_snapshot: comp?.name ?? r.name_snapshot });
-                  }}
-                >
-                  <option value="">Link component…</option>
-                  {components.filter((c) => c.component_type === r.component_type).map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-                </select>
+              {(r.component_type === "main" || r.component_type === "soup") ? (
+                <div className="sm:col-span-6">
+                  <MenuItemPicker
+                    selectedId={r.menu_item_id}
+                    onSelect={(item) => updateRow(r._key, { menu_item_id: item?.id ?? null, name_snapshot: item?.canonical_name ?? "" })}
+                  />
+                  {r.name_snapshot && <p className="mt-1 text-xs text-zinc-500">Selected: {r.name_snapshot}</p>}
+                </div>
               ) : (
-                <div className="sm:col-span-3" />
+                <>
+                  {(r.component_type === "side" || r.component_type === "drink" || r.component_type === "extra") ? (
+                    <select
+                      className={`${inputClass} sm:col-span-3`}
+                      value={r.menu_component_id ?? ""}
+                      onChange={(e) => {
+                        const comp = components.find((c) => c.id === e.target.value);
+                        updateRow(r._key, { menu_component_id: e.target.value || null, name_snapshot: comp?.name ?? r.name_snapshot });
+                      }}
+                    >
+                      <option value="">Link component…</option>
+                      {components.filter((c) => c.component_type === r.component_type).map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+                    </select>
+                  ) : (
+                    <div className="sm:col-span-3" />
+                  )}
+                  <input className={`${inputClass} sm:col-span-3`} placeholder="Display name" value={r.name_snapshot} onChange={(e) => updateRow(r._key, { name_snapshot: e.target.value })} />
+                </>
               )}
-              <input className={`${inputClass} sm:col-span-3`} placeholder="Display name" value={r.name_snapshot} onChange={(e) => updateRow(r._key, { name_snapshot: e.target.value })} />
               <input type="number" min={0.01} step="0.01" className={`${inputClass} sm:col-span-1`} value={r.quantity} onChange={(e) => updateRow(r._key, { quantity: Number(e.target.value) })} />
               <select className={`${inputClass} sm:col-span-2`} value={r.operational_treatment} onChange={(e) => updateRow(r._key, { operational_treatment: e.target.value as OperationalTreatment })}>
                 {TREATMENTS.map((t) => (<option key={t} value={t}>{t}</option>))}
