@@ -57,6 +57,25 @@ export async function fetchOrderingLinks(): Promise<DirectOrderLink[]> {
   return (data ?? []) as DirectOrderLink[];
 }
 
+/** A single ordering link plus its delivery-zone ids (for the edit form). */
+export async function fetchOrderingLinkWithZones(
+  id: string,
+): Promise<{ link: DirectOrderLink; zone_ids: string[] } | null> {
+  const supabase = createSupabaseServiceClient();
+  const { data: link, error } = await supabase
+    .from("direct_order_links")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(`Failed to load ordering link: ${error.message}`);
+  if (!link) return null;
+  const { data: zones } = await supabase
+    .from("direct_order_link_zones")
+    .select("delivery_zone_id")
+    .eq("direct_order_link_id", id);
+  return { link: link as DirectOrderLink, zone_ids: (zones ?? []).map((z) => z.delivery_zone_id as string) };
+}
+
 export async function createOrderingLink(input: CreateOrderingLinkInput): Promise<DirectOrderLink> {
   ensure(validateName(input.name, "Link name"));
   if (input.service_date_from) {
@@ -108,22 +127,25 @@ export async function updateOrderingLink(
   if (patch.expires_at !== undefined) ensure(validateCutoff(patch.expires_at));
 
   const supabase = createSupabaseServiceClient();
-  // Link fields + zone associations updated atomically (migration 040). Passing
-  // p_zone_ids = null leaves the existing zones untouched; an array replaces
-  // them. Invalid/duplicate zones roll the whole update back (prior state kept).
+  // Link fields + zone associations updated atomically (migration 040/041).
+  // Presence-based: a key OMITTED from p_link is left unchanged; a key present
+  // with null CLEARS that optional field. undefined values are dropped by JSON
+  // serialisation (→ omitted → kept); null is preserved (→ cleared).
+  // p_zone_ids = null leaves zones untouched; an array replaces them. Invalid or
+  // duplicate zones roll the whole update back (prior state kept).
   const { error } = await supabase.rpc("update_ordering_link_config", {
     p_link_id: id,
     p_link: {
-      name: patch.name?.trim() ?? null,
-      location: patch.location ?? null,
-      service_date_from: patch.service_date_from ?? null,
-      service_date_to: patch.service_date_to ?? null,
-      retail_price_list_id: patch.retail_price_list_id ?? null,
-      ordering_cutoff: patch.ordering_cutoff ?? null,
-      expires_at: patch.expires_at ?? null,
-      daily_order_limit: patch.daily_order_limit ?? null,
-      total_order_limit: patch.total_order_limit ?? null,
-      updated_by: patch.updated_by ?? null,
+      name: patch.name?.trim(),
+      location: patch.location,
+      service_date_from: patch.service_date_from,
+      service_date_to: patch.service_date_to,
+      retail_price_list_id: patch.retail_price_list_id,
+      ordering_cutoff: patch.ordering_cutoff,
+      expires_at: patch.expires_at,
+      daily_order_limit: patch.daily_order_limit,
+      total_order_limit: patch.total_order_limit,
+      updated_by: patch.updated_by,
     },
     p_zone_ids: patch.delivery_zone_ids ?? null,
   });

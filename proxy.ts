@@ -59,10 +59,14 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getSession();
 
   // ── 2. Public paths — always allowed ──────────────────────────────────────
+  // /order/* is the public customer ordering page and /api/public/* are its
+  // server endpoints — both must work without a login session.
   const isPublic =
     pathname === "/login" ||
     pathname.startsWith("/auth/") ||
-    pathname.startsWith("/unauthorized");
+    pathname.startsWith("/unauthorized") ||
+    pathname.startsWith("/order/") ||
+    pathname.startsWith("/api/public/");
 
   if (isPublic) {
     // Logged-in users hitting /login get sent to role selection

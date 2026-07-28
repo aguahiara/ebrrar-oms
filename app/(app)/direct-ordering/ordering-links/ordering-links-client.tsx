@@ -14,7 +14,8 @@ export default function OrderingLinksClient() {
   const [busy, setBusy] = useState(false);
   const [readiness, setReadiness] = useState<Record<string, ReadinessSummary>>({});
 
-  // Create form
+  // Create / edit form
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -48,26 +49,53 @@ export default function OrderingLinksClient() {
     };
   }, [refreshKey]);
 
-  async function createLink() {
-    setError(null); setSuccess(null); setBusy(true);
+  function resetForm() {
+    setEditingId(null); setName(""); setFrom(""); setTo(""); setPriceListId(""); setCutoff(""); setExpires(""); setZoneIds([]);
+  }
+
+  async function loadForEdit(id: string) {
+    setError(null); setBusy(true);
     try {
-      await apiJson("/api/direct-ordering/ordering-links", {
-        method: "POST",
-        body: JSON.stringify({
-          name,
-          service_date_from: from || null,
-          service_date_to: to || null,
-          retail_price_list_id: priceListId || null,
-          ordering_cutoff: cutoff || null,
-          expires_at: expires || null,
-          delivery_zone_ids: zoneIds,
-        }),
-      });
-      setName(""); setFrom(""); setTo(""); setPriceListId(""); setCutoff(""); setExpires(""); setZoneIds([]);
-      setSuccess("Link created (inactive by default).");
+      const { link, zone_ids } = await apiJson<{ link: DirectOrderLink & { ordering_cutoff: string | null }; zone_ids: string[] }>(`/api/direct-ordering/ordering-links/${id}`);
+      setEditingId(id);
+      setName(link.name);
+      setFrom(link.service_date_from ?? "");
+      setTo(link.service_date_to ?? "");
+      setPriceListId(link.retail_price_list_id ?? "");
+      setCutoff(link.ordering_cutoff ? link.ordering_cutoff.slice(0, 16) : "");
+      setExpires(link.expires_at ? link.expires_at.slice(0, 16) : "");
+      setZoneIds(zone_ids);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load link.");
+    } finally { setBusy(false); }
+  }
+
+  async function save() {
+    setError(null); setSuccess(null); setBusy(true);
+    // Presence-based update: empty optional fields are sent as null to CLEAR them.
+    const payload = {
+      name,
+      service_date_from: from || null,
+      service_date_to: to || null,
+      retail_price_list_id: priceListId || null,
+      ordering_cutoff: cutoff || null,
+      expires_at: expires || null,
+      delivery_zone_ids: zoneIds,
+    };
+    try {
+      if (editingId) {
+        await apiJson(`/api/direct-ordering/ordering-links/${editingId}`, { method: "PATCH", body: JSON.stringify(payload) });
+        setSuccess("Link updated.");
+        await checkReadiness(editingId); // re-run readiness after a successful update
+      } else {
+        await apiJson("/api/direct-ordering/ordering-links", { method: "POST", body: JSON.stringify(payload) });
+        setSuccess("Link created (inactive by default).");
+      }
+      resetForm();
       reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Create failed.");
+      setError(e instanceof Error ? e.message : "Save failed.");
     } finally { setBusy(false); }
   }
 
@@ -106,7 +134,7 @@ export default function OrderingLinksClient() {
       <Banner error={error} success={success} />
 
       <Card>
-        <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">New ordering link</h2>
+        <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">{editingId ? "Edit ordering link" : "New ordering link"}</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-xs text-zinc-500">Name<input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Week of 27 Jul — Lekki" /></label>
           <label className="text-xs text-zinc-500">Retail price list<select className={inputClass} value={priceListId} onChange={(e) => setPriceListId(e.target.value)}><option value="">Use active default</option>{lists.map((l) => (<option key={l.id} value={l.id}>{l.name} ({l.status})</option>))}</select></label>
@@ -120,8 +148,9 @@ export default function OrderingLinksClient() {
             </select>
           </label>
         </div>
-        <div className="mt-3">
-          <button className={primaryBtn} disabled={busy || !name.trim()} onClick={createLink}>Create link (inactive)</button>
+        <div className="mt-3 flex gap-2">
+          <button className={primaryBtn} disabled={busy || !name.trim()} onClick={save}>{editingId ? "Save link" : "Create link (inactive)"}</button>
+          {editingId && <button className={subtleBtn} disabled={busy} onClick={resetForm}>Cancel edit</button>}
         </div>
       </Card>
 
@@ -141,6 +170,7 @@ export default function OrderingLinksClient() {
                     </div>
                     <div className="flex items-center gap-2">
                       <Pill tone={l.status === "active" ? "green" : l.status === "expired" ? "red" : "amber"}>{l.status}</Pill>
+                      <button className={subtleBtn} disabled={busy} onClick={() => loadForEdit(l.id)}>Edit</button>
                       <button className={subtleBtn} disabled={busy} onClick={() => checkReadiness(l.id)}>Readiness</button>
                       <button className={subtleBtn} disabled={busy} onClick={() => toggle(l)}>{l.status === "active" ? "Deactivate" : "Activate"}</button>
                     </div>
