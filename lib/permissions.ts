@@ -47,6 +47,7 @@ const DIRECT_ORDERING_NAV: NavItem = {
   label: "Direct Customer Ordering",
   href: "#",
   children: [
+    { label: "Direct Orders", href: "/direct-ordering/orders" },
     { label: "Retail Pricing", href: "/direct-ordering/retail-pricing" },
     { label: "Menu Components", href: "/direct-ordering/menu-components" },
     { label: "Standard Combos", href: "/direct-ordering/combos" },
