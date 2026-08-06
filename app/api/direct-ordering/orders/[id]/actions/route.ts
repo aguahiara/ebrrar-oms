@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { guardPermission, jsonError } from "@/lib/api-auth";
+import { hasPermission } from "@/lib/permissions";
 import {
   transitionDirectOrder,
   addDirectOrderNote,
@@ -21,6 +22,8 @@ export async function POST(request: Request, { params }: Ctx) {
     const body = (await request.json().catch(() => ({}))) as {
       action?: string;
       note?: string | null;
+      paymentOverride?: boolean;
+      overrideReason?: string | null;
     };
     const action = body.action;
 
@@ -38,10 +41,25 @@ export async function POST(request: Request, { params }: Ctx) {
     }
 
     if (action === "release") {
-      const result = await releaseDirectOrder(id, actor);
+      const override = body.paymentOverride === true
+        ? { provided: true, reason: (body.overrideReason ?? "").trim() || null }
+        : undefined;
+      // Applying the unpaid-payment override requires the dedicated permission.
+      if (override?.provided && !hasPermission(g.session.selectedRole.role, "override_unpaid_release")) {
+        return NextResponse.json(
+          { error: "You are not authorised to override the payment gate." },
+          { status: 403 },
+        );
+      }
+      const result = await releaseDirectOrder(id, actor, override);
       if (!result.ok) {
         return NextResponse.json(
-          { error: "Cannot release order.", blockers: result.decision.blockers },
+          {
+            error: "Cannot release order.",
+            blockers: result.decision.blockers,
+            requiresPaymentOverride: result.decision.requiresPaymentOverride,
+            paymentWarning: result.decision.paymentWarning,
+          },
           { status: 409 },
         );
       }

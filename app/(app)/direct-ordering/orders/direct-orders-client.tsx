@@ -40,6 +40,22 @@ type ReleaseDecision = {
   blockers: string[];
   warnings: string[];
   portionProfileMessage: string | null;
+  requiresPaymentOverride: boolean;
+  paymentWarning: string | null;
+};
+
+type LedgerRow = {
+  id: string;
+  txn_type: string;
+  amount: number;
+  payment_date: string;
+  payment_method_label: string;
+  reference: string | null;
+  payer_name: string | null;
+  notes: string | null;
+  reverses_payment_id: string | null;
+  reversed: boolean;
+  recorded_at: string;
 };
 
 type ItemRow = {
@@ -76,8 +92,17 @@ type Detail = {
   delivery: Record<string, unknown> | null;
   history: HistRow[];
   release: ReleaseDecision;
+  ledger: LedgerRow[];
+  canViewPayments: boolean;
   source: string;
 };
+
+const PAYMENT_METHODS = [
+  { value: "bank_transfer", label: "Bank Transfer" },
+  { value: "cash", label: "Cash" },
+  { value: "pos", label: "POS" },
+  { value: "other", label: "Other" },
+];
 
 const ngn = (n: unknown) =>
   `₦${Number(n ?? 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -115,6 +140,15 @@ export default function DirectOrdersClient() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
 
+  // Payment form + release override
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("bank_transfer");
+  const [payRef, setPayRef] = useState("");
+  const [payPayer, setPayPayer] = useState("");
+  const [payNotes, setPayNotes] = useState("");
+  const [override, setOverride] = useState(false);
+  const [overrideReason, setOverrideReason] = useState("");
+
   useEffect(() => {
     let alive = true;
     const qs = new URLSearchParams();
@@ -142,6 +176,8 @@ export default function DirectOrdersClient() {
     setDetail(null);
     setDetailLoading(true);
     setNote("");
+    setOverride(false);
+    setOverrideReason("");
     apiJson<Detail>(`/api/direct-ordering/orders/${id}`)
       .then(setDetail)
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load order."))
@@ -154,10 +190,15 @@ export default function DirectOrdersClient() {
     setError(null);
     setSuccess(null);
     try {
+      const payload: Record<string, unknown> = { action, note: note || null };
+      if (action === "release" && override) {
+        payload.paymentOverride = true;
+        payload.overrideReason = overrideReason || null;
+      }
       const res = await fetch(`/api/direct-ordering/orders/${openId}/actions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, note: note || null }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -177,6 +218,63 @@ export default function DirectOrdersClient() {
       reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Action failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recordPayment() {
+    if (!openId) return;
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await fetch(`/api/direct-ordering/orders/${openId}/payments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: Number(payAmount),
+          paymentMethod: payMethod,
+          reference: payRef || null,
+          payerName: payPayer || null,
+          notes: payNotes || null,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to record payment.");
+      setSuccess(`Payment recorded. Paid ₦${data.amountPaid}, balance ₦${data.balanceDue} (${data.paymentStatus}).`);
+      setPayAmount(""); setPayRef(""); setPayPayer(""); setPayNotes("");
+      loadDetail(openId);
+      reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to record payment.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reversePayment(paymentId: string) {
+    if (!openId) return;
+    const reason = window.prompt("Reason for reversing this payment (required):");
+    if (reason == null) return;
+    if (!reason.trim()) { setError("A reversal reason is required."); return; }
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await fetch(`/api/direct-ordering/orders/${openId}/payments/reverse`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentId, reason: reason.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to reverse payment.");
+      setSuccess(`Payment reversed. Paid ₦${data.amountPaid}, balance ₦${data.balanceDue} (${data.paymentStatus}).`);
+      loadDetail(openId);
+      reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to reverse payment.");
     } finally {
       setBusy(false);
     }
@@ -312,6 +410,11 @@ export default function DirectOrdersClient() {
                     <p className="font-medium">Cannot release yet:</p>
                     <ul className="list-disc pl-5">{detail.release.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul>
                   </div>
+                ) : detail.release.requiresPaymentOverride ? (
+                  <div className="rounded border border-amber-300 bg-amber-50 p-3 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                    <p className="font-medium">Payment warning</p>
+                    <p>{detail.release.paymentWarning}</p>
+                  </div>
                 ) : (
                   <div className="rounded border border-green-300 bg-green-50 p-3 text-green-800 dark:border-green-800 dark:bg-green-950/40 dark:text-green-200">
                     Ready to release to production.
@@ -366,6 +469,53 @@ export default function DirectOrdersClient() {
                   <Field label="Balance due" value={ngn(o?.balance_due)} />
                 </div>
 
+                {/* Payments — clearly separated from order + release status */}
+                {detail.canViewPayments && (
+                  <div className="rounded border border-zinc-200 p-3 dark:border-zinc-700">
+                    <h3 className="mb-2 font-medium">Payments</h3>
+                    <div className="mb-2 grid grid-cols-3 gap-2 text-xs">
+                      <div className="rounded bg-zinc-100 p-2 dark:bg-zinc-800"><div className="text-zinc-500">Payment status</div><Pill tone={o?.payment_status === "paid" ? "green" : o?.payment_status === "partially_paid" ? "amber" : "red"}>{String(o?.payment_status)}</Pill></div>
+                      <div className="rounded bg-zinc-100 p-2 dark:bg-zinc-800"><div className="text-zinc-500">Order status</div>{String(o?.fulfilment_status)}</div>
+                      <div className="rounded bg-zinc-100 p-2 dark:bg-zinc-800"><div className="text-zinc-500">Production release</div>{o?.order_batch_id ? "Released" : "Not released"}</div>
+                    </div>
+
+                    {/* Ledger */}
+                    {detail.ledger.length === 0 ? (
+                      <p className="text-xs text-zinc-500">No payments recorded yet.</p>
+                    ) : (
+                      <table className="w-full text-xs">
+                        <thead><tr className="text-left text-zinc-500"><th className="pr-2">Date</th><th className="pr-2">Type</th><th className="pr-2">Amount</th><th className="pr-2">Method</th><th className="pr-2">Ref</th><th className="pr-2"></th></tr></thead>
+                        <tbody>
+                          {detail.ledger.map((l) => (
+                            <tr key={l.id} className={`border-t border-zinc-200/60 dark:border-zinc-700/60 ${l.txn_type === "reversal" ? "text-red-600 dark:text-red-400" : ""}`}>
+                              <td className="pr-2 whitespace-nowrap">{l.payment_date}</td>
+                              <td className="pr-2">{l.txn_type === "reversal" ? "Reversal" : "Payment"}{l.reversed ? " (reversed)" : ""}</td>
+                              <td className="pr-2 whitespace-nowrap">{l.txn_type === "reversal" ? "−" : ""}{ngn(l.amount)}</td>
+                              <td className="pr-2">{l.payment_method_label}</td>
+                              <td className="pr-2">{l.reference ?? "—"}</td>
+                              <td className="pr-2">{l.txn_type === "payment" && !l.reversed ? <button className={subtleBtn} disabled={busy} onClick={() => reversePayment(l.id)}>Reverse</button> : null}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+
+                    {/* Record payment */}
+                    {Number(o?.balance_due) > 0 && (
+                      <div className="mt-3 grid grid-cols-2 gap-2 border-t border-zinc-200 pt-2 dark:border-zinc-700">
+                        <input className={inputClass} type="number" placeholder="Amount (₦)" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
+                        <select className={inputClass} value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
+                          {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                        </select>
+                        <input className={inputClass} placeholder="Transaction reference" value={payRef} onChange={(e) => setPayRef(e.target.value)} />
+                        <input className={inputClass} placeholder="Payer name (optional)" value={payPayer} onChange={(e) => setPayPayer(e.target.value)} />
+                        <input className={`${inputClass} col-span-2`} placeholder="Note (optional)" value={payNotes} onChange={(e) => setPayNotes(e.target.value)} />
+                        <button className={`${primaryBtn} col-span-2`} disabled={busy || !(Number(payAmount) > 0)} onClick={recordPayment}>Record payment</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Notes */}
                 {Boolean(o?.customer_notes || o?.internal_notes) && (
                   <div className="text-xs text-zinc-500">
@@ -374,9 +524,30 @@ export default function DirectOrdersClient() {
                   </div>
                 )}
 
+                {/* Unpaid-release override (payment ≠ production) */}
+                {!detail.release.alreadyReleased && detail.release.requiresPaymentOverride && detail.release.blockers.length === 0 && (
+                  <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/30">
+                    <label className="flex items-center gap-2 font-medium text-amber-800 dark:text-amber-300">
+                      <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} />
+                      Authorise unpaid-release override (does not mark the order paid)
+                    </label>
+                    {override && (
+                      <input className={`${inputClass} mt-2`} placeholder="Override reason (required)…" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} />
+                    )}
+                  </div>
+                )}
+
                 {/* Actions */}
                 <div className="flex flex-wrap gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
-                  <button className={primaryBtn} disabled={busy || !detail.release.canRelease} onClick={() => act("release")}>
+                  <button
+                    className={primaryBtn}
+                    disabled={
+                      busy || detail.release.alreadyReleased ||
+                      !(detail.release.canRelease ||
+                        (detail.release.requiresPaymentOverride && detail.release.blockers.length === 0 && override && overrideReason.trim().length > 0))
+                    }
+                    onClick={() => act("release")}
+                  >
                     Approve &amp; Release
                   </button>
                   <button className={subtleBtn} disabled={busy} onClick={() => act("hold")}>Hold</button>

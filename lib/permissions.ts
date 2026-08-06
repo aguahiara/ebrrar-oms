@@ -48,6 +48,7 @@ const DIRECT_ORDERING_NAV: NavItem = {
   href: "#",
   children: [
     { label: "Direct Orders", href: "/direct-ordering/orders" },
+    { label: "Payments", href: "/direct-ordering/payments" },
     { label: "Retail Pricing", href: "/direct-ordering/retail-pricing" },
     { label: "Menu Components", href: "/direct-ordering/menu-components" },
     { label: "Standard Combos", href: "/direct-ordering/combos" },
@@ -232,6 +233,9 @@ export type Permission =
   | "manage_direct_combos"
   | "manage_retail_pricing"
   | "record_direct_order_payment"
+  | "view_direct_payments"
+  | "reverse_direct_order_payment"
+  | "override_unpaid_release"
   | "manage_direct_order_dispatch";
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
@@ -256,6 +260,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "manage_direct_combos",
     "manage_retail_pricing",
     "record_direct_order_payment",
+    "view_direct_payments",
+    "reverse_direct_order_payment",
+    "override_unpaid_release",
     "manage_direct_order_dispatch",
   ],
   ebrrar_operations_admin: [
@@ -275,6 +282,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "manage_direct_combos",
     "manage_retail_pricing",
     "record_direct_order_payment",
+    "view_direct_payments",
+    // Reversal is intentionally NOT granted to operations admin (super-admin only).
+    "override_unpaid_release",
     "manage_direct_order_dispatch",
   ],
   // Kitchen users read direct-order production & add-on summaries through their
@@ -296,6 +306,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   management_viewer: [
     "view_kitchen_quantities",
     "view_reports",
+    // Read-only reconciliation summaries only (no record/reverse/override).
+    "view_direct_payments",
   ],
 };
 

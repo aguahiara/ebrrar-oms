@@ -67,7 +67,10 @@ async function portionProfileStatusFor(
  * Gather facts + evaluate release preconditions for a direct order (no writes).
  * Exposed so the review UI/API can show blockers before attempting release.
  */
-export async function evaluateDirectOrderRelease(orderId: string): Promise<{
+export async function evaluateDirectOrderRelease(
+  orderId: string,
+  override?: { provided: boolean; reason: string | null },
+): Promise<{
   decision: ReleaseDecision;
   input: ExplosionInput | null;
 }> {
@@ -75,7 +78,7 @@ export async function evaluateDirectOrderRelease(orderId: string): Promise<{
 
   const { data: order } = await svc
     .from("direct_orders")
-    .select("id, fulfilment_status, exploded_at, order_batch_id")
+    .select("id, fulfilment_status, exploded_at, order_batch_id, payment_status")
     .eq("id", orderId)
     .maybeSingle();
 
@@ -160,6 +163,9 @@ export async function evaluateDirectOrderRelease(orderId: string): Promise<{
     systemCustomerExists: systemCustomerId != null,
     portionProfileStatus,
     unmappedComponents,
+    paymentStatus: (order as { payment_status?: import("@/lib/direct-order-types").PaymentStatus }).payment_status,
+    paymentOverrideProvided: override?.provided ?? false,
+    paymentOverrideReason: override?.reason ?? null,
   });
 
   // Build the planner input (components grouped under their item).
@@ -201,8 +207,9 @@ export async function evaluateDirectOrderRelease(orderId: string): Promise<{
 export async function releaseDirectOrder(
   orderId: string,
   actorId: string,
+  override?: { provided: boolean; reason: string | null },
 ): Promise<ReleaseResult> {
-  const { decision, input } = await evaluateDirectOrderRelease(orderId);
+  const { decision, input } = await evaluateDirectOrderRelease(orderId, override);
 
   if (decision.alreadyReleased) {
     // Fetch the existing batch to return a stable idempotent result.
@@ -260,6 +267,8 @@ export async function releaseDirectOrder(
     p_direct_order_id: orderId,
     p_plan: plan,
     p_actor: actorId,
+    p_payment_override: override?.provided ?? false,
+    p_override_reason: override?.reason ?? null,
   });
   if (error) throw new Error(error.message);
 
