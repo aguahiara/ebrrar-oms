@@ -49,6 +49,10 @@ const DIRECT_ORDERING_NAV: NavItem = {
   children: [
     { label: "Direct Orders", href: "/direct-ordering/orders" },
     { label: "Payments", href: "/direct-ordering/payments" },
+    { label: "Packaging Manifest", href: "/direct-ordering/manifest" },
+    { label: "Packaging & Dispatch", href: "/direct-ordering/dispatch" },
+    { label: "Dispatch Batches", href: "/direct-ordering/dispatch/batches" },
+    { label: "Drivers & Vehicles", href: "/direct-ordering/dispatch/fleet" },
     { label: "Retail Pricing", href: "/direct-ordering/retail-pricing" },
     { label: "Menu Components", href: "/direct-ordering/menu-components" },
     { label: "Standard Combos", href: "/direct-ordering/combos" },
@@ -127,6 +131,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { label: "Kitchen Summary", href: "/production-quantities/kitchen-summary" },
     { label: "Kitchen Quantities", href: "/production-quantities" },
     { label: "Packing Manifest", href: "/production-quantities/manifest" },
+    { label: "Direct Packaging Manifest", href: "/direct-ordering/manifest" },
     { label: "Exception Report", href: "/production-quantities/assumptions" },
     { label: "Portion Specs", href: "/portion-profiles" },
     { label: "Order Review", href: "/dashboard" },
@@ -150,6 +155,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
   management_viewer: [
     { label: "Management Dashboard", href: "/management/dashboard" },
     { label: "Production Reports", href: "/production-quantities" },
+    { label: "Direct Packaging Manifest", href: "/direct-ordering/manifest" },
     { label: "Customer Summaries", href: "/dashboard" },
   ],
 };
@@ -183,8 +189,10 @@ export const ROLE_ALLOWED_PREFIXES: Record<UserRole, string[]> = {
     "/production-quantities",
     "/portion-profiles",
     "/dashboard",
+    "/direct-ordering/manifest",
     "/api/production-quantities",
     "/api/portion-profiles",
+    "/api/direct-ordering/dispatch",
   ],
   corporate_admin: [
     "/corporate/dashboard",
@@ -203,7 +211,9 @@ export const ROLE_ALLOWED_PREFIXES: Record<UserRole, string[]> = {
     "/management/dashboard",
     "/production-quantities",
     "/dashboard",
+    "/direct-ordering/manifest",
     "/api/production-quantities",
+    "/api/direct-ordering/dispatch",
   ],
 };
 
@@ -236,7 +246,13 @@ export type Permission =
   | "view_direct_payments"
   | "reverse_direct_order_payment"
   | "override_unpaid_release"
-  | "manage_direct_order_dispatch";
+  | "manage_direct_order_dispatch"
+  // ── Direct Customer packaging & dispatch (Activity 8B) ──
+  | "view_direct_manifest"
+  | "manage_direct_packaging"
+  | "manage_direct_dispatch"
+  | "assign_direct_delivery"
+  | "confirm_direct_delivery";
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   ebrrar_super_admin: [
@@ -264,6 +280,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "reverse_direct_order_payment",
     "override_unpaid_release",
     "manage_direct_order_dispatch",
+    // Packaging & dispatch — full
+    "view_direct_manifest",
+    "manage_direct_packaging",
+    "manage_direct_dispatch",
+    "assign_direct_delivery",
+    "confirm_direct_delivery",
   ],
   ebrrar_operations_admin: [
     "manage_customers",
@@ -286,6 +308,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     // Reversal is intentionally NOT granted to operations admin (super-admin only).
     "override_unpaid_release",
     "manage_direct_order_dispatch",
+    // Packaging & dispatch — full operational
+    "view_direct_manifest",
+    "manage_direct_packaging",
+    "manage_direct_dispatch",
+    "assign_direct_delivery",
+    "confirm_direct_delivery",
   ],
   // Kitchen users read direct-order production & add-on summaries through their
   // existing view_kitchen_quantities permission — they are intentionally NOT
@@ -293,6 +321,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   kitchen_operations: [
     "view_portion_profiles",
     "view_kitchen_quantities",
+    // Kitchen sees the released packaging manifest and updates packaging state.
+    "view_direct_manifest",
+    "manage_direct_packaging",
   ],
   corporate_admin: [
     "upload_orders",
@@ -308,6 +339,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "view_reports",
     // Read-only reconciliation summaries only (no record/reverse/override).
     "view_direct_payments",
+    // Read-only packaging manifest summary (no packaging/dispatch mutation).
+    "view_direct_manifest",
   ],
 };
 

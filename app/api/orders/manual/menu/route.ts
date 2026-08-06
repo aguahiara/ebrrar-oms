@@ -1,4 +1,4 @@
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import { fetchMenuItems, fetchProteins, fetchSwallows } from "@/lib/avon-menu";
 import { addCalendarDays, isCalendarDate, parseCalendarDate } from "@/lib/calendar-date";
 import { supabase } from "@/lib/supabase";
@@ -30,8 +30,10 @@ function mondayOfWeek(dateStr: string): string {
  * uses dayOfWeek to filter to the specific day's options.
  */
 export async function GET(request: Request) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Consumed only by the manual-order form. Post-8A the shared client is
+  // RLS-exempt — gate to manage_orders.
+  const g = await guardPermission("manage_orders");
+  if (!g.ok) return g.response;
 
   const { searchParams } = new URL(request.url);
   const customerId = searchParams.get("customerId");

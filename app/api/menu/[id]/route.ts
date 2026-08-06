@@ -1,14 +1,18 @@
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import { supabase } from "@/lib/supabase";
 import { NextResponse } from "next/server";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
+// Post-8A the shared client is service-role (RLS-exempt). The menu-management
+// surface (/menu) is reachable only by manage_menus roles, so every method here
+// re-checks that permission explicitly.
+
 // ── GET: full menu detail (items + proteins + swallows grouped by day) ────────
 
 export async function GET(_request: Request, { params }: RouteContext) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const g = await guardPermission("manage_menus");
+  if (!g.ok) return g.response;
 
   try {
     const { id } = await params;
@@ -56,8 +60,8 @@ type PatchBody = {
 };
 
 export async function PATCH(request: Request, { params }: RouteContext) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const g = await guardPermission("manage_menus");
+  if (!g.ok) return g.response;
 
   try {
     const { id } = await params;
@@ -124,8 +128,8 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 // ── DELETE: only Draft menus, with production-reference safety check ──────────
 
 export async function DELETE(_request: Request, { params }: RouteContext) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const g = await guardPermission("manage_menus");
+  if (!g.ok) return g.response;
 
   try {
     const { id } = await params;

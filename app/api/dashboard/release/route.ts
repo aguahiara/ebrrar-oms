@@ -1,5 +1,6 @@
 import { isCalendarDate } from "@/lib/calendar-date";
 import { getAppSession, logAuditEvent } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import { checkPortionReadiness } from "@/lib/portion-readiness";
 import { supabase } from "@/lib/supabase";
 import { NextResponse } from "next/server";
@@ -15,6 +16,13 @@ export async function POST(request: Request) {
   const session = await getAppSession();
   if (!session)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // Post-8A the shared client is service-role (RLS-exempt). Releasing a day's
+  // production dashboard is a privileged mutation — require the permission
+  // explicitly (revoke additionally requires super-admin, checked below).
+  if (!hasPermission(session.selectedRole.role, "release_dashboard")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   try {
     const { customer, serviceDay, action, reason } =

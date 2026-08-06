@@ -1,4 +1,4 @@
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import { normalize } from "@/lib/matchMeal";
 import { PROTEIN_EXCEPTION_TYPE } from "@/lib/avon-orders";
 import { supabase } from "@/lib/supabase";
@@ -309,9 +309,9 @@ async function resolveOne(params: {
 // ─── POST /api/exceptions/resolve ────────────────────────────────────────────
 
 export async function POST(request: Request) {
-  const session = await getAppSession();
-  if (!session)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Post-8A service-role client is RLS-exempt — enforce permission explicitly.
+  const g = await guardPermission("resolve_exceptions");
+  if (!g.ok) return g.response;
 
   try {
     const body = (await request.json()) as ResolveBody;

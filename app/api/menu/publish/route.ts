@@ -1,12 +1,13 @@
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import { supabase } from "@/lib/supabase";
 import { NextResponse } from "next/server";
 
 type PublishBody = { menuVersionId?: string };
 
 export async function POST(request: Request) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Post-8A service-role client is RLS-exempt — enforce permission explicitly.
+  const g = await guardPermission("manage_menus");
+  if (!g.ok) return g.response;
   try {
     const { menuVersionId } = (await request.json()) as PublishBody;
 

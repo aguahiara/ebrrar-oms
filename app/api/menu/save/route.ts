@@ -1,12 +1,15 @@
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import { isCalendarDate } from "@/lib/calendar-date";
 import { parseWeeklyMenu } from "@/lib/menu-excel";
 import { supabase } from "@/lib/supabase";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Post-8A: the shared client is service-role (RLS-exempt); every mutation must
+  // re-check an explicit application permission — proxy.ts only checks auth.
+  const g = await guardPermission("manage_menus");
+  if (!g.ok) return g.response;
+  const session = g.session;
   try {
     const formData = await request.formData();
     const file = formData.get("file");

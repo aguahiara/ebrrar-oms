@@ -2,13 +2,16 @@ import { fetchActiveCustomerNames } from "@/lib/customers";
 import { PARSER_FORMAT_OPTIONS, getParserLabel } from "@/lib/parsers";
 import { supabase } from "@/lib/supabase";
 import { NextResponse } from "next/server";
-import { getAppSession } from "@/lib/auth";
+import { guardPermission, guardAnyPermission } from "@/lib/api-auth";
 
 const VALID_FORMATS = new Set(PARSER_FORMAT_OPTIONS.map((o) => o.value));
 
 export async function GET() {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Read consumed by the customers, assignments and upload pages. Post-8A the
+  // shared client is RLS-exempt, so gate to the roles that legitimately need the
+  // customer list (upload_orders covers corporate uploaders).
+  const g = await guardAnyPermission(["manage_customers", "manage_menus", "upload_orders"]);
+  if (!g.ok) return g.response;
   try {
     // ── Active customer names (existing behaviour, unchanged) ─────────────────
     const customers = await fetchActiveCustomerNames();
@@ -16,7 +19,7 @@ export async function GET() {
     // ── Per-customer format info (new — for upload page format display) ────────
     // Fetch parser_format from customer table and active configurable configs.
     // Failures here are non-fatal: we just omit the extra info.
-    let customerFormats: Record<
+    const customerFormats: Record<
       string,
       { label: string | null; parserType: string | null; hasConfig: boolean; configured: boolean }
     > = {};
@@ -107,8 +110,9 @@ type CreateBody = {
 };
 
 export async function POST(request: Request) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Post-8A service-role client is RLS-exempt — enforce permission explicitly.
+  const g = await guardPermission("manage_customers");
+  if (!g.ok) return g.response;
   try {
     const { displayName, parserFormat } = (await request.json()) as CreateBody;
 

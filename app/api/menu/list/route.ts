@@ -1,10 +1,12 @@
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import { supabase } from "@/lib/supabase";
 import { NextResponse } from "next/server";
 
 export async function GET() {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Consumed only by the menu-management page (/menu). Post-8A the shared client
+  // is RLS-exempt — gate to manage_menus.
+  const g = await guardPermission("manage_menus");
+  if (!g.ok) return g.response;
 
   try {
     const { data, error } = await supabase

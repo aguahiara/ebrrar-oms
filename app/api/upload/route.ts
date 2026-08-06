@@ -1,4 +1,4 @@
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import {
   fetchAliases,
   fetchMenuItems,
@@ -17,8 +17,9 @@ import { supabase } from "@/lib/supabase";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Post-8A service-role client is RLS-exempt — enforce permission explicitly.
+  const g = await guardPermission("upload_orders");
+  if (!g.ok) return g.response;
   try {
     const formData = await request.formData();
     const file = formData.get("file");
