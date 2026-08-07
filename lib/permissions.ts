@@ -266,7 +266,13 @@ export type Permission =
   | "resolve_direct_exception"
   | "redispatch_direct_order"
   | "record_delivery_collection"
-  | "reconcile_delivery_collection";
+  | "reconcile_delivery_collection"
+  // ── Direct order amendment / regeneration (Activity 8D) ──
+  | "amend_direct_order"
+  | "regenerate_direct_order"
+  | "cancel_direct_order"
+  | "override_post_packaging_amendment"
+  | "view_direct_revision_history";
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   ebrrar_super_admin: [
@@ -310,6 +316,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "redispatch_direct_order",
     "record_delivery_collection",
     "reconcile_delivery_collection",
+    // Amendment / regeneration (8D) — full, incl. post-packaging override
+    "amend_direct_order",
+    "regenerate_direct_order",
+    "cancel_direct_order",
+    "override_post_packaging_amendment",
+    "view_direct_revision_history",
   ],
   ebrrar_operations_admin: [
     "manage_customers",
@@ -348,6 +360,13 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "redispatch_direct_order",
     "record_delivery_collection",
     "reconcile_delivery_collection",
+    // Amendment / regeneration (8D) — pre-release amendment + controlled
+    // regeneration + cancellation + revision history. NOT the post-packaging
+    // override (super-admin only, per Part F "stronger permission").
+    "amend_direct_order",
+    "regenerate_direct_order",
+    "cancel_direct_order",
+    "view_direct_revision_history",
   ],
   // Kitchen users read direct-order production & add-on summaries through their
   // existing view_kitchen_quantities permission — they are intentionally NOT
@@ -377,6 +396,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "view_direct_manifest",
     // Finance-style read-only collection reconciliation (no dispatch mutation).
     "reconcile_delivery_collection",
+    // Read-only revision history (no amendment/regeneration/cancellation).
+    "view_direct_revision_history",
   ],
 };
 

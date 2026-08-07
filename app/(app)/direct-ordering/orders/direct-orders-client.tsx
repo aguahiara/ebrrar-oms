@@ -16,6 +16,7 @@ import {
   primaryBtn,
   subtleBtn,
 } from "../_shared";
+import AmendmentPanel, { type AmendCaps } from "./_amendment-panel";
 
 type ListRow = {
   id: string;
@@ -117,7 +118,7 @@ const statusTone = (s: FulfilmentStatus) =>
         ? "amber"
         : "zinc";
 
-export default function DirectOrdersClient() {
+export default function DirectOrdersClient({ amendCaps }: { amendCaps: AmendCaps }) {
   const [rows, setRows] = useState<ListRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -419,6 +420,18 @@ export default function DirectOrdersClient() {
                   <div className="rounded border border-green-300 bg-green-50 p-3 text-green-800 dark:border-green-800 dark:bg-green-950/40 dark:text-green-200">
                     Ready to release to production.
                   </div>
+                )}
+
+                {/* Amendments / regeneration / cancellation (Activity 8D) */}
+                {(amendCaps.amend || amendCaps.cancel || amendCaps.viewRevisions) && o && (
+                  <AmendmentPanel
+                    orderId={openId}
+                    order={o}
+                    items={detail.items}
+                    delivery={detail.delivery}
+                    caps={amendCaps}
+                    onChanged={() => loadDetail(openId)}
+                  />
                 )}
 
                 {/* Header fields */}
