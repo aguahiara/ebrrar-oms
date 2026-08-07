@@ -52,6 +52,8 @@ const DIRECT_ORDERING_NAV: NavItem = {
     { label: "Packaging Manifest", href: "/direct-ordering/manifest" },
     { label: "Packaging & Dispatch", href: "/direct-ordering/dispatch" },
     { label: "Dispatch Batches", href: "/direct-ordering/dispatch/batches" },
+    { label: "Delivery Exceptions", href: "/direct-ordering/dispatch/exceptions" },
+    { label: "Collection Reconciliation", href: "/direct-ordering/dispatch/reconciliation" },
     { label: "Drivers & Vehicles", href: "/direct-ordering/dispatch/fleet" },
     { label: "Retail Pricing", href: "/direct-ordering/retail-pricing" },
     { label: "Menu Components", href: "/direct-ordering/menu-components" },
@@ -156,6 +158,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { label: "Management Dashboard", href: "/management/dashboard" },
     { label: "Production Reports", href: "/production-quantities" },
     { label: "Direct Packaging Manifest", href: "/direct-ordering/manifest" },
+    { label: "Collection Reconciliation", href: "/direct-ordering/dispatch/reconciliation" },
     { label: "Customer Summaries", href: "/dashboard" },
   ],
 };
@@ -212,6 +215,7 @@ export const ROLE_ALLOWED_PREFIXES: Record<UserRole, string[]> = {
     "/production-quantities",
     "/dashboard",
     "/direct-ordering/manifest",
+    "/direct-ordering/dispatch/reconciliation",
     "/api/production-quantities",
     "/api/direct-ordering/dispatch",
   ],
@@ -252,7 +256,17 @@ export type Permission =
   | "manage_direct_packaging"
   | "manage_direct_dispatch"
   | "assign_direct_delivery"
-  | "confirm_direct_delivery";
+  | "confirm_direct_delivery"
+  // ── Direct delivery operations (Activity 8C) ──
+  | "manage_direct_drivers"
+  | "manage_direct_vehicles"
+  | "view_driver_run_sheet"
+  | "sequence_direct_dispatch"
+  | "record_direct_exception"
+  | "resolve_direct_exception"
+  | "redispatch_direct_order"
+  | "record_delivery_collection"
+  | "reconcile_delivery_collection";
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   ebrrar_super_admin: [
@@ -286,6 +300,16 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "manage_direct_dispatch",
     "assign_direct_delivery",
     "confirm_direct_delivery",
+    // Delivery operations (8C) — full
+    "manage_direct_drivers",
+    "manage_direct_vehicles",
+    "view_driver_run_sheet",
+    "sequence_direct_dispatch",
+    "record_direct_exception",
+    "resolve_direct_exception",
+    "redispatch_direct_order",
+    "record_delivery_collection",
+    "reconcile_delivery_collection",
   ],
   ebrrar_operations_admin: [
     "manage_customers",
@@ -314,6 +338,16 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "manage_direct_dispatch",
     "assign_direct_delivery",
     "confirm_direct_delivery",
+    // Delivery operations (8C) — full operational
+    "manage_direct_drivers",
+    "manage_direct_vehicles",
+    "view_driver_run_sheet",
+    "sequence_direct_dispatch",
+    "record_direct_exception",
+    "resolve_direct_exception",
+    "redispatch_direct_order",
+    "record_delivery_collection",
+    "reconcile_delivery_collection",
   ],
   // Kitchen users read direct-order production & add-on summaries through their
   // existing view_kitchen_quantities permission — they are intentionally NOT
@@ -341,6 +375,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "view_direct_payments",
     // Read-only packaging manifest summary (no packaging/dispatch mutation).
     "view_direct_manifest",
+    // Finance-style read-only collection reconciliation (no dispatch mutation).
+    "reconcile_delivery_collection",
   ],
 };
 

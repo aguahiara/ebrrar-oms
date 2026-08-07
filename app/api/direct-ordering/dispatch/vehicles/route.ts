@@ -2,10 +2,14 @@ import { NextResponse } from "next/server";
 import { guardAnyPermission, guardPermission, jsonError } from "@/lib/api-auth";
 import { listVehicles, createVehicle } from "@/lib/direct-dispatch-service";
 
-// GET  → list vehicles (assign_direct_delivery OR manage_direct_dispatch)
-// POST → create vehicle (manage_direct_dispatch)
+// GET  → list vehicles (assign/dispatch/vehicle-admin roles)
+// POST → create vehicle (manage_direct_vehicles)
 export async function GET(request: Request) {
-  const g = await guardAnyPermission(["assign_direct_delivery", "manage_direct_dispatch"]);
+  const g = await guardAnyPermission([
+    "assign_direct_delivery",
+    "manage_direct_dispatch",
+    "manage_direct_vehicles",
+  ]);
   if (!g.ok) return g.response;
   try {
     const activeOnly = new URL(request.url).searchParams.get("active") === "1";
@@ -16,7 +20,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const g = await guardPermission("manage_direct_dispatch");
+  const g = await guardPermission("manage_direct_vehicles");
   if (!g.ok) return g.response;
   try {
     const body = (await request.json().catch(() => ({}))) as {

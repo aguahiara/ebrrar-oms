@@ -102,6 +102,65 @@ export function isTerminalDispatch(status: string): boolean {
   return status === "delivered" || status === "collected" || status === "cancelled";
 }
 
+// ─── Delivery exceptions (Activity 8C, Part F/G) ──────────────────────────────
+
+export const EXCEPTION_CATEGORIES = [
+  "customer_unavailable",
+  "incorrect_address",
+  "customer_reschedule",
+  "access_denied",
+  "damaged_package",
+  "incomplete_order",
+  "payment_issue",
+  "vehicle_driver_issue",
+  "other",
+] as const;
+export type ExceptionCategory = (typeof EXCEPTION_CATEGORIES)[number];
+
+export const EXCEPTION_CATEGORY_LABELS: Record<ExceptionCategory, string> = {
+  customer_unavailable: "Customer unavailable",
+  incorrect_address: "Incorrect address",
+  customer_reschedule: "Customer requested reschedule",
+  access_denied: "Access denied",
+  damaged_package: "Damaged package",
+  incomplete_order: "Incomplete order",
+  payment_issue: "Payment / collection issue",
+  vehicle_driver_issue: "Vehicle or driver issue",
+  other: "Other",
+};
+
+export function isExceptionCategory(v: string): v is ExceptionCategory {
+  return (EXCEPTION_CATEGORIES as readonly string[]).includes(v);
+}
+
+export const RESOLUTION_OUTCOMES = [
+  "re_dispatch",
+  "return_to_pickup",
+  "customer_collected",
+  "cancelled",
+  "undeliverable",
+] as const;
+export type ResolutionOutcome = (typeof RESOLUTION_OUTCOMES)[number];
+
+export const RESOLUTION_OUTCOME_LABELS: Record<ResolutionOutcome, string> = {
+  re_dispatch: "Re-dispatch",
+  return_to_pickup: "Return to pickup",
+  customer_collected: "Customer collected",
+  cancelled: "Cancelled",
+  undeliverable: "Closed as undeliverable",
+};
+
+export function isResolutionOutcome(v: string): v is ResolutionOutcome {
+  return (RESOLUTION_OUTCOMES as readonly string[]).includes(v);
+}
+
+/** Pay-on-delivery collection methods (Part I). */
+export const COLLECTION_METHODS = ["cash", "pos", "bank_transfer"] as const;
+export type CollectionMethod = (typeof COLLECTION_METHODS)[number];
+export function isCollectionMethod(v: string): v is CollectionMethod {
+  return (COLLECTION_METHODS as readonly string[]).includes(v);
+}
+
 // ─── Payment visibility (Part N) ──────────────────────────────────────────────
 
 export type OutstandingWarning = {

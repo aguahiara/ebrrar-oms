@@ -3,10 +3,14 @@ import { guardAnyPermission, guardPermission, jsonError } from "@/lib/api-auth";
 import { listDrivers, createDriver } from "@/lib/direct-dispatch-service";
 import { normaliseMobile } from "@/lib/mobile-normalisation";
 
-// GET  → list drivers (assign_direct_delivery OR manage_direct_dispatch)
-// POST → create driver (manage_direct_dispatch)
+// GET  → list drivers (assign/dispatch/driver-admin roles)
+// POST → create driver (manage_direct_drivers)
 export async function GET(request: Request) {
-  const g = await guardAnyPermission(["assign_direct_delivery", "manage_direct_dispatch"]);
+  const g = await guardAnyPermission([
+    "assign_direct_delivery",
+    "manage_direct_dispatch",
+    "manage_direct_drivers",
+  ]);
   if (!g.ok) return g.response;
   try {
     const activeOnly = new URL(request.url).searchParams.get("active") === "1";
@@ -17,7 +21,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const g = await guardPermission("manage_direct_dispatch");
+  const g = await guardPermission("manage_direct_drivers");
   if (!g.ok) return g.response;
   try {
     const body = (await request.json().catch(() => ({}))) as {

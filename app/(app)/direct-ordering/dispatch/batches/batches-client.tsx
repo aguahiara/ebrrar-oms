@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader, Banner, Pill, Card, inputClass, primaryBtn, subtleBtn, apiJson } from "../../_shared";
 
@@ -138,16 +139,20 @@ export default function BatchesClient() {
               </div>
               <div className="flex items-center gap-2">
                 <Pill tone={b.status === "dispatched" ? "green" : b.status === "cancelled" ? "red" : "amber"}>{b.status}</Pill>
+                <Link className={subtleBtn} href={`/direct-ordering/dispatch/run-sheet/${b.id}`}>Run sheet</Link>
                 {b.status !== "dispatched" && b.status !== "cancelled" && (
                   <button className={primaryBtn} disabled={b.order_count === 0 || busy === `dispatch:${b.id}`} onClick={() => void dispatch(b.id)}>Dispatch</button>
                 )}
               </div>
             </div>
             {b.status !== "dispatched" && b.status !== "cancelled" && (
-              <AddOrder
-                deliveries={deliveries.filter((o) => o.fulfilmentMethod === "delivery")}
-                onAdd={(orderId) => void batchAction(b.id, { action: "addOrder", orderId })}
-              />
+              <>
+                <AddOrder
+                  deliveries={deliveries.filter((o) => o.fulfilmentMethod === "delivery")}
+                  onAdd={(orderId) => void batchAction(b.id, { action: "addOrder", orderId })}
+                />
+                {b.order_count > 1 && <SequencePanel batchId={b.id} onChanged={() => void load()} />}
+              </>
             )}
             {b.actual_dispatch_time && (
               <p className="mt-1 text-xs text-zinc-400">Dispatched at {b.actual_dispatch_time}</p>
@@ -156,6 +161,79 @@ export default function BatchesClient() {
         ))}
         {batches.length === 0 && <p className="text-sm text-zinc-400">No batches for this day.</p>}
       </div>
+    </div>
+  );
+}
+
+type BatchOrder = { orderId: string; orderReference: string; customerName: string; sequence: number | null; packagingStatus: string; dispatchStatus: string };
+
+function SequencePanel({ batchId, onChanged }: { batchId: string; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [orders, setOrders] = useState<BatchOrder[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const d = await apiJson<{ orders: BatchOrder[] }>(`/api/direct-ordering/dispatch/batches/${batchId}/sequence`);
+      setOrders(d.orders);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to load sequence.");
+    }
+  }, [batchId]);
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next) void load();
+  };
+
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= orders.length) return;
+    const next = [...orders];
+    [next[i], next[j]] = [next[j], next[i]];
+    setOrders(next);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setErr(null);
+    try {
+      await apiJson(`/api/direct-ordering/dispatch/batches/${batchId}/sequence`, {
+        method: "POST",
+        body: JSON.stringify({ orderIds: orders.map((o) => o.orderId) }),
+      });
+      await load();
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to save sequence.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mt-2">
+      <button className={subtleBtn} onClick={toggle}>{open ? "Hide sequence" : "Sequence deliveries"}</button>
+      {open && (
+        <div className="mt-2 space-y-1 rounded-lg bg-zinc-50 p-2 dark:bg-zinc-800/50">
+          {err && <p className="text-xs text-red-600">{err}</p>}
+          {orders.map((o, i) => (
+            <div key={o.orderId} className="flex items-center justify-between gap-2 text-xs">
+              <span>
+                <span className="mr-2 font-mono text-zinc-400">{i + 1}.</span>
+                {o.orderReference} — {o.customerName}
+              </span>
+              <span className="flex gap-1">
+                <button className={subtleBtn} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                <button className={subtleBtn} disabled={i === orders.length - 1} onClick={() => move(i, 1)}>↓</button>
+              </span>
+            </div>
+          ))}
+          <button className={primaryBtn} disabled={saving || orders.length < 2} onClick={() => void save()}>Save sequence</button>
+        </div>
+      )}
     </div>
   );
 }
