@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import { isCalendarDate } from "@/lib/calendar-date";
 import { generateKitchenSummary, saveKitchenAssumptions } from "@/lib/kitchen-summary";
 
@@ -17,8 +17,10 @@ import { generateKitchenSummary, saveKitchenAssumptions } from "@/lib/kitchen-su
  * prefixes (kitchen_operations, management_viewer) cover it unchanged.
  */
 export async function POST(request: Request) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Generate-to-view kitchen summary (kitchen legitimately calls this) — gate to
+  // internal viewers rather than a stricter mutate permission. Blocks corporate.
+  const g = await guardPermission("view_kitchen_quantities");
+  if (!g.ok) return g.response;
   try {
     const body = await request.json();
     const { service_day, customer_id, released_only, save_assumptions } = body;

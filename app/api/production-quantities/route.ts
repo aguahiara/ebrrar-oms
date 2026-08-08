@@ -5,11 +5,13 @@ import {
 } from "@/lib/production-quantities";
 import { isCalendarDate } from "@/lib/calendar-date";
 import { NextResponse } from "next/server";
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 
 export async function GET() {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Kitchen production quantities are RLS-exempt (service-role lib); gate reads to
+  // internal viewers (kitchen/management/ops/super all hold view_kitchen_quantities).
+  const g = await guardPermission("view_kitchen_quantities");
+  if (!g.ok) return g.response;
   try {
     const runs = await fetchRecentProductionRuns(20);
     return NextResponse.json(runs);
@@ -20,8 +22,11 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Generate (and optionally save) a production run. Kitchen legitimately
+  // generates-to-view, so gate to internal viewers rather than the stricter
+  // generate permission (still blocks corporate/public).
+  const g = await guardPermission("view_kitchen_quantities");
+  if (!g.ok) return g.response;
   try {
     const body = await request.json();
     const { service_day, customer_id, save } = body;

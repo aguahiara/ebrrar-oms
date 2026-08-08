@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import { isCalendarDate } from "@/lib/calendar-date";
 import { fetchPackingManifest } from "@/lib/manifest";
 
 /** Packing / Customer Manifest data (Phase 1 portioning module). */
 export async function GET(request: Request) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Service-role kitchen data — gate to internal viewers (blocks corporate/public).
+  const g = await guardPermission("view_kitchen_quantities");
+  if (!g.ok) return g.response;
   try {
     const { searchParams } = new URL(request.url);
     const serviceDay = searchParams.get("day") ?? "";

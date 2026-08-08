@@ -1,10 +1,11 @@
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import { parseWeeklyMenu } from "@/lib/menu-excel";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
-  const session = await getAppSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Menu preview parse — restrict to menu managers (consistent with menu/save).
+  const g = await guardPermission("manage_menus");
+  if (!g.ok) return g.response;
   try {
     const formData = await request.formData();
     const file = formData.get("file");

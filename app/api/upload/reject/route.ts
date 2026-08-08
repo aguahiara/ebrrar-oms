@@ -1,11 +1,12 @@
-import { getAppSession } from "@/lib/auth";
+import { guardPermission } from "@/lib/api-auth";
 import { rejectUploadBatch } from "@/lib/avon-orders";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
-  const session = await getAppSession();
-  if (!session)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Rejecting an upload deletes order lines + exceptions (destructive) via the
+  // service-role lib — require an explicit permission, not just a session.
+  const g = await guardPermission("upload_orders");
+  if (!g.ok) return g.response;
 
   try {
     const body = (await request.json()) as { batchId?: string };

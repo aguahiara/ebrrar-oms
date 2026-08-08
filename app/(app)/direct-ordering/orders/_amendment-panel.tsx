@@ -134,12 +134,21 @@ export default function AmendmentPanel({
       setMsg(bits.join(" · "));
     });
 
-  const loadHistory = () =>
-    run("history", async () => {
+  // Revision history is a read — do NOT route it through run() (which reloads the
+  // parent detail and would unmount this panel, hiding the history immediately).
+  const loadHistory = async () => {
+    setBusy("history");
+    setErr(null);
+    try {
       const h = await apiJson<RevisionHistory>(`/api/direct-ordering/orders/${orderId}/revisions`);
       setHistory(h);
       setShowHistory(true);
-    });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to load revision history.");
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <div className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">

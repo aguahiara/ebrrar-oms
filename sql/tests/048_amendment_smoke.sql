@@ -81,13 +81,15 @@ begin
   perform 1 from public.direct_orders where id=v_a and order_batch_id=v_new_batch and regeneration_required=false;
   if not found then raise exception 'FAIL: order not repointed / regeneration not cleared'; end if;
 
-  -- Quantity integrity: ACTIVE (deleted_at null) meal lines + protein totals count ONCE (new only).
+  -- Quantity integrity: ACTIVE (deleted_at null) meal lines + protein totals count
+  -- ONCE (new only). Scoped to THIS order's current+prior batches so the assertion
+  -- is robust to any other orders sharing the meal name on the same day.
   select coalesce(sum(quantity),0) into v_active_meal from public.order_line
-    where customer_id=v_sys and service_day=current_date and deleted_at is null and meal_name_raw='Jollof Rice';
+    where order_batch_id in (v_new_batch, v_old_batch) and deleted_at is null and meal_name_raw='Jollof Rice';
   if v_active_meal <> 2 then raise exception 'FAIL: active meal qty should be 2, got % (double count?)', v_active_meal; end if;
   select coalesce(sum(pl.quantity * ol.quantity),0) into v_active_protein
     from public.order_protein_lines pl join public.order_line ol on ol.id=pl.order_line_id
-    where ol.customer_id=v_sys and ol.service_day=current_date and ol.deleted_at is null;
+    where ol.order_batch_id in (v_new_batch, v_old_batch) and ol.deleted_at is null;
   if v_active_protein <> 4 then raise exception 'FAIL: active protein total should be 4 (2×2), got %', v_active_protein; end if;
 
   -- Idempotent regeneration (regeneration_required already false).

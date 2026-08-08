@@ -105,6 +105,44 @@ const CORRECTED_ROUTES: Array<{
     allow: [{ role: "ebrrar_operations_admin", anyOf: ["release_dashboard"] }],
     deny: ["kitchen_operations", "management_viewer", ...CORPORATE_AND_PUBLIC],
   },
+  // ── Activity 9 acceptance hardening: pre-existing service-role routes that
+  //    ran with only an authentication check are now permission-gated. ──
+  {
+    file: "app/api/upload/reject/route.ts",
+    guardPattern: /guardPermission\("upload_orders"\)/,
+    allow: [{ role: "corporate_admin", anyOf: ["upload_orders"] }],
+    deny: ["kitchen_operations", "management_viewer", "corporate_employee"],
+  },
+  {
+    file: "app/api/menu/preview/route.ts",
+    guardPattern: /guardPermission\("manage_menus"\)/,
+    allow: [{ role: "ebrrar_operations_admin", anyOf: ["manage_menus"] }],
+    deny: ["kitchen_operations", "management_viewer", ...CORPORATE_AND_PUBLIC],
+  },
+  {
+    file: "app/api/production-quantities/route.ts",
+    guardPattern: /guardPermission\("view_kitchen_quantities"\)/,
+    allow: [{ role: "kitchen_operations", anyOf: ["view_kitchen_quantities"] }],
+    deny: [...CORPORATE_AND_PUBLIC],
+  },
+  {
+    file: "app/api/production-quantities/kitchen-summary/route.ts",
+    guardPattern: /guardPermission\("view_kitchen_quantities"\)/,
+    allow: [{ role: "kitchen_operations", anyOf: ["view_kitchen_quantities"] }],
+    deny: [...CORPORATE_AND_PUBLIC],
+  },
+  {
+    file: "app/api/production-quantities/assumptions/route.ts",
+    guardPattern: /guardPermission\("view_kitchen_quantities"\)/,
+    allow: [{ role: "management_viewer", anyOf: ["view_kitchen_quantities"] }],
+    deny: [...CORPORATE_AND_PUBLIC],
+  },
+  {
+    file: "app/api/production-quantities/manifest/route.ts",
+    guardPattern: /guardPermission\("view_kitchen_quantities"\)/,
+    allow: [{ role: "kitchen_operations", anyOf: ["view_kitchen_quantities"] }],
+    deny: [...CORPORATE_AND_PUBLIC],
+  },
 ];
 
 describe("Server-authorisation audit — permission map (S.43)", () => {
